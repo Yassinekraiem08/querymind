@@ -1,36 +1,28 @@
-# Benchmark & Evaluation
+# QueryMind evaluation protocol
 
-Evaluation uses **execution accuracy** as the primary metric: both the gold SQL
-and the predicted SQL are executed on the same database, and their result sets
-are compared order-insensitively. This is more meaningful than exact string match
-because many semantically equivalent SQL queries differ syntactically.
+**Status** · No measured accuracy or latency results are published here. The evaluation script makes model API calls that may incur charges.
+
+The [evaluator](app/core/evaluator.py) runs the reference and generated SQL on the same database and compares sets of rows. Two queries can match on one database even if they differ elsewhere. This check ignores row order and duplicate counts, which matters for ranking and aggregation questions.
 
 ---
 
 ## Quick start — demo DB (no download needed)
 
-Run a baseline on the hand-authored 21-question benchmark covering all
-difficulty levels (easy / medium / hard / extra_hard):
+Start with the included `dev.db`. The generator attempts 21 reference queries and keeps only those that execute. Check how many it writes before reporting a denominator.
 
 ```bash
-# 1. Seed the demo database (once)
-python scripts/seed_demo.py
-
-# 2. Create the mini benchmark (once)
 python scripts/create_mini_benchmark.py
 
-# 3. Run evaluation
 python scripts/evaluate_spider.py --demo --output eval_results/demo_baseline.json
 ```
 
-Results are saved incrementally to `eval_results/demo_baseline.json`.
+The script saves results incrementally to `eval_results/demo_baseline.json`. Use a new output file for each run. The default pipeline already allows two retries after the first attempt. A single-attempt comparison would require setting `max_retries=0` in the evaluation pipeline and running it again.
 
 ---
 
 ## Spider benchmark
 
-Spider is the standard cross-domain text-to-SQL benchmark
-(7,000 train / 1,034 dev questions across 200 databases).
+The [Spider dataset](https://yale-lily.github.io/spider) tests SQL generation across different databases. The local evaluator uses its data format and a simplified scoring rule. Keep these scores separate from official leaderboard results.
 
 ### Download
 
@@ -54,7 +46,7 @@ EOF
 ### Run evaluation
 
 ```bash
-# 50-example sample (cheap, ~$0.10 with GPT-4o-mini)
+# Request 50 examples
 python scripts/evaluate_spider.py \
     --data spider/spider/dev.json \
     --db-dir spider/spider/database \
@@ -72,7 +64,7 @@ python scripts/evaluate_spider.py \
 ### Provider selection
 
 ```bash
-# OpenAI (default)
+# OpenAI
 python scripts/evaluate_spider.py --demo --provider openai
 
 # Anthropic
@@ -81,34 +73,12 @@ python scripts/evaluate_spider.py --demo --provider anthropic
 
 ---
 
-## Results
+## How to report a run
 
-Update this table after each evaluation run.
+1. Record the commit, provider, model version, dataset, question order and retry limit. Preserve the output JSON.
+2. Report the number requested, the number evaluated, and any missing databases. The [runner](scripts/evaluate_spider.py) skips missing databases. Within evaluated cases, count a failed prediction as a miss.
+3. Divide matching results by evaluated cases. Report errors separately and give denominators for each difficulty level. Difficulty is a local heuristic.
+4. For an independent test, freeze the example store using training examples only. The optional `--rag` mode learns from earlier answers marked correct in the same run. Label it as an online experiment and report the question order.
+5. Before publishing latency, time every attempt through success or failure. The current runner records zero milliseconds and zero retries on pipeline exceptions, so the aggregate percentiles and retry rate can understate the work. Report failure counts and separate cache hits from misses when testing the application.
 
-### Demo DB — mini benchmark (21 questions)
-
-| Model / Variant | Easy | Medium | Hard | Extra Hard | **Overall EX** | p50 ms |
-|---|---|---|---|---|---|---|
-| Baseline (fill in) | — | — | — | — | — | — |
-| + Self-correcting loop (Phase 2) | — | — | — | — | — | — |
-| + Few-shot RAG (Phase 4) | — | — | — | — | — | — |
-
-### Spider dev set
-
-| Model / Variant | EX Acc | p50 ms | Notes |
-|---|---|---|---|
-| Baseline (fill in) | — | — | n=50 |
-
----
-
-## Metric definitions
-
-| Metric | Definition |
-|---|---|
-| **EX (execution accuracy)** | % of questions where predicted result set == gold result set (order-insensitive) |
-| **Error rate** | % of questions where the pipeline failed entirely (generation or validation error) |
-| **Retry rate** | % of questions that required at least one self-correction loop (Phase 2+) |
-| **p50 / p95 latency** | Pipeline latency in ms (nearest-rank percentile) |
-
-Hardness classification approximates Spider's official categorisation based on
-SQL structural complexity (JOINs, GROUP BY, subqueries, set operations).
+To claim a speedup from caching, replay the same workload with caching off and on. Record the warm-up procedure, cache hit rate, median and p95 end-to-end times, and check that cached answers still match the reference results. The SQL evaluation script alone does not measure this.

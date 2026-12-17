@@ -1,14 +1,13 @@
 # QueryMind — Natural Language Analytics System
 
-> Ask questions in plain English. Get SQL, charts, narratives, and insights — instantly.
+> Ask a question in plain English. Inspect the SQL, the returned rows and the chart in one place.
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-green?logo=fastapi)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)
-![Tests](https://img.shields.io/badge/tests-212%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-**[Live Demo →](https://querymind-demo.vercel.app)** · **[API Docs →](https://web-production-2d03f.up.railway.app/docs)**
+[Run locally](#quick-start) · [Evaluation protocol](BENCHMARK.md) · [Browse tests](tests/)
 
 ---
 
@@ -41,7 +40,7 @@ GROUP BY u.id ORDER BY total_spend DESC LIMIT 10
 ┌──────────────────────▼──────────────────────────────────────┐
 │                   FastAPI Backend                           │
 │                                                             │
-│  /ask/stream ──► QueryCache ──► (cache hit: instant return) │
+│  /ask/stream ──► QueryCache ──► (cache hit: reuse result)  │
 │                      │                                      │
 │                      ▼                                      │
 │             AmbiguityDetector                               │
@@ -57,7 +56,7 @@ GROUP BY u.id ORDER BY total_spend DESC LIMIT 10
 │  │   SelfCorrectingPipeline (DIN-SQL)      │               │
 │  │  generate → validate → execute          │               │
 │  │  on error: append correction prompt     │               │
-│  │  retry up to 3 attempts                 │               │
+│  │  up to 2 retries                        │               │
 │  └─────────────────────────────────────────┘               │
 │                      │                                      │
 │                      ▼                                      │
@@ -76,16 +75,16 @@ GROUP BY u.id ORDER BY total_spend DESC LIMIT 10
 
 ## Key Features
 
-### Research-grade NL-to-SQL
+### SQL generation
 | Technique | Paper | Implementation |
 |---|---|---|
-| Execution-guided refinement | DIN-SQL (Pourreza & Rafiei, 2023) | `SelfCorrectingPipeline` — appends DB error to prompt, retries up to 3× |
+| Execution-guided refinement | DIN-SQL (Pourreza & Rafiei, 2023) | `SelfCorrectingPipeline` feeds the error back to the model for up to two retries by default |
 | Few-shot RAG retrieval | DAIL-SQL (Gao et al., 2023) | `ExampleStore` — TF-IDF cosine similarity over past successful queries |
 | Schema-aware generation | CHESS (Wang et al., 2024) | `SchemaAnalyzer` — heuristic FK detection, join hints, row counts in prompt |
 | Multi-turn context | — | `ConversationSession` — injects last SQL + columns into follow-up prompts |
 
-### Engineering excellence
-- **Semantic query cache** — embeds every question; returns cached result (0 LLM calls) when cosine similarity ≥ 0.92
+### Query processing and results
+- **Semantic query cache** — reuses an earlier result on a cache hit, with a default cosine similarity threshold of 0.92
 - **Ambiguity detection** — flags vague terms (`recent`, `top`, `large`…) and surfaces clarification suggestions
 - **Performance hints** — analyzes WHERE/JOIN/ORDER BY columns and recommends missing indexes (skips PKs/FKs)
 - **SSE streaming** — live SQL token rendering in the browser via `fetch` + `ReadableStream` (not `EventSource`, which doesn't support POST)
@@ -94,10 +93,10 @@ GROUP BY u.id ORDER BY total_spend DESC LIMIT 10
 - **Schema graph visualization** — interactive SVG with circular layout, bezier edges, solid FK vs dashed inferred
 
 ### Evaluation harness
-- Spider-compatible execution accuracy metric (order-insensitive result set comparison)
+- Execution accuracy on Spider-format questions using unordered sets of distinct rows
 - Hardness classification: easy / medium / hard / extra_hard (JOIN/GROUP BY/subquery scoring)
-- Mini benchmark: 21 hand-verified examples across all hardness levels (`scripts/create_mini_benchmark.py`)
-- RAG mode: seeds the example store from correct predictions during evaluation
+- Mini benchmark: 21 hand-written questions with a SQL execution check across all hardness levels (`scripts/create_mini_benchmark.py`)
+- Optional online retrieval reuses successful predictions within a run, so question order can affect the result
 
 ---
 
@@ -156,9 +155,10 @@ npm run dev
 ```
 
 ### 5. Run the tests
+From the repository root, run the test suite in your backend environment.
+
 ```bash
 pytest tests/ -v
-# 212 tests passing
 ```
 
 ---
@@ -178,18 +178,20 @@ Average order value for completed orders
 
 ## Evaluation
 
-Run the built-in mini benchmark (no Spider download required):
+From the repository root, generate the questions against `dev.db` and run the evaluation. Model calls use your provider account and may incur charges.
 
 ```bash
+python scripts/create_mini_benchmark.py
 python scripts/evaluate_spider.py --demo --provider openai
 ```
 
-With few-shot RAG enabled:
+To explore how reusing earlier correct examples affects later questions, run the same set with online retrieval enabled.
+
 ```bash
 python scripts/evaluate_spider.py --demo --provider openai --rag
 ```
 
-See [BENCHMARK.md](BENCHMARK.md) for full results and Spider evaluation instructions.
+See [BENCHMARK.md](BENCHMARK.md) for the evaluation protocol, limitations and Spider instructions. No measured execution accuracy or latency is published here.
 
 ---
 

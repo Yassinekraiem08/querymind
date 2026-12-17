@@ -22,7 +22,7 @@ const features = [
   { icon: Table,         title: "Structured Tables",          desc: "Results rendered as sortable, filterable data tables." },
   { icon: BarChart3,     title: "Auto-Generated Charts",      desc: "Visualizations chosen based on data shape and query intent." },
   { icon: FileText,      title: "Narrative Explanations",     desc: "Plain-English summaries that explain what the data means." },
-  { icon: Zap,           title: "Real-Time Pipeline",         desc: "Question → SQL → Execute → Visualize in under 2 seconds." },
+  { icon: Zap,           title: "Streaming Pipeline",         desc: "Follow the query from SQL generation to the final chart." },
 ];
 
 const steps = [
@@ -82,7 +82,7 @@ export default function LandingPage() {
             variants={fadeUp} custom={2}
             className="text-lg text-muted-foreground leading-relaxed mb-6 max-w-lg"
           >
-            Type a question. Get SQL, a results table, a chart, and a plain-English summary — live.
+            Ask a question and inspect the SQL, results table, chart and plain-English summary.
           </motion.p>
 
           <motion.div variants={fadeUp} custom={3} className="flex items-center gap-3 mb-8 text-xs font-mono text-muted-foreground/60">
@@ -92,7 +92,7 @@ export default function LandingPage() {
             <span className="text-border">·</span>
             <span>Self-correcting pipeline</span>
             <span className="text-border">·</span>
-            <span>&lt;2s queries</span>
+            <span>Streaming results</span>
           </motion.div>
 
           <motion.div variants={fadeUp} custom={4} className="flex items-center gap-4">
@@ -100,7 +100,7 @@ export default function LandingPage() {
               href="#demo"
               className="flex items-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity"
             >
-              Try it live <ArrowRight className="h-4 w-4" />
+              Try a query <ArrowRight className="h-4 w-4" />
             </a>
             <a href="#how" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
               How it works →
@@ -118,9 +118,9 @@ export default function LandingPage() {
           className="max-w-2xl"
         >
           <motion.div variants={fadeUp} custom={0} className="mb-6">
-            <h2 className="text-2xl font-bold text-foreground mb-1">Live demo</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-1">Query console</h2>
             <p className="text-sm text-muted-foreground">
-              Connected to a real backend. Every response is generated live.
+              Choose a sample question or write your own. Queries require a running API.
             </p>
           </motion.div>
 
@@ -140,7 +140,7 @@ export default function LandingPage() {
             <h2 className="text-2xl font-bold text-foreground">Schema intelligence</h2>
             <span className="flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded-full border border-primary/30 bg-primary/5 text-primary">
               <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-              live from backend
+              database schema
             </span>
           </motion.div>
           <motion.p variants={fadeUp} custom={1} className="text-sm text-muted-foreground">
