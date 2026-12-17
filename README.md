@@ -1,262 +1,75 @@
-# QueryMind — Natural Language Analytics System
+# QueryMind
 
-> Ask a question in plain English. Inspect the SQL, the returned rows and the chart in one place.
+Ask a question in plain English and see the SQL behind the answer. QueryMind streams the query to a React interface, runs it against a relational database, then shows the rows, a summary and a chart when the data fits.
 
-![Python](https://img.shields.io/badge/Python-3.12-blue?logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.111-green?logo=fastapi)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)
-![License](https://img.shields.io/badge/license-MIT-blue)
+## What counts as a sale?
 
-[Run locally](#quick-start) · [Evaluation protocol](BENCHMARK.md) · [Browse tests](tests/)
+> Which five products sold the most units in completed orders?
 
----
+In the [sample database](dev.db), Bluetooth Speaker appears on **180 order lines** but sold **455 units**. Both numbers come from valid SQL. Only one answers the question.
 
-## What it does
+Here’s a reference query you can compare with the model’s output.
 
-QueryMind translates natural language questions into SQL queries, executes them against a relational database, and returns structured results — tables, charts, plain-English narratives, and a full pipeline trace — all streamed live to the browser.
-
-```
-"Top 10 customers by total spend"
-        ↓  schema-aware prompt + few-shot examples
-SELECT u.name, SUM(oi.quantity * oi.unit_price) AS total_spend
-FROM users u
-JOIN orders o ON u.id = o.user_id
-JOIN order_items oi ON o.id = oi.order_id
-GROUP BY u.id ORDER BY total_spend DESC LIMIT 10
-        ↓  execute → format → stream
-📊 Bar chart  •  📋 Results table  •  📝 Narrative  •  🔍 Pipeline trace
+```sql
+SELECT p.name, SUM(i.quantity) AS units_sold
+FROM order_items AS i
+JOIN products AS p ON p.id = i.product_id
+JOIN orders AS o ON o.id = i.order_id
+WHERE o.status = 'completed'
+GROUP BY p.id, p.name
+ORDER BY units_sold DESC, p.name
+LIMIT 5
 ```
 
----
+The distinction is easy to miss in a chart. Inspect the join, the order status and the use of `SUM` before trusting the ranking. [More examples](demo_questions.md) cover averages, dates and joins.
 
-## Architecture
+## Run locally
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     React Frontend                          │
-│  QueryTerminal · SchemaGraph · SSE streaming · Export       │
-└──────────────────────┬──────────────────────────────────────┘
-                       │ HTTP / SSE
-┌──────────────────────▼──────────────────────────────────────┐
-│                   FastAPI Backend                           │
-│                                                             │
-│  /ask/stream ──► QueryCache ──► (cache hit: reuse result)  │
-│                      │                                      │
-│                      ▼                                      │
-│             AmbiguityDetector                               │
-│                      │                                      │
-│                      ▼                                      │
-│  SchemaLoader → SchemaAnalyzer → RelationshipGraph          │
-│                      │                                      │
-│                      ▼                                      │
-│  PromptBuilder (few-shot RAG + schema + context)            │
-│                      │                                      │
-│                      ▼                                      │
-│  ┌─────────────────────────────────────────┐               │
-│  │   SelfCorrectingPipeline (DIN-SQL)      │               │
-│  │  generate → validate → execute          │               │
-│  │  on error: append correction prompt     │               │
-│  │  up to 2 retries                        │               │
-│  └─────────────────────────────────────────┘               │
-│                      │                                      │
-│                      ▼                                      │
-│  SchemaValidator · PerformanceHints · ConfidenceScorer      │
-│                      │                                      │
-│                      ▼                                      │
-│  ResultFormatter (narrative + chart config)                 │
-│                      │                                      │
-│                      ▼                                      │
-│  ExampleStore (few-shot RAG) · SessionStore (multi-turn)    │
-└─────────────────────────────────────────────────────────────┘
-         OpenAI (gpt-4o-mini) · Anthropic (claude-opus-4-6)
-```
+The demo uses Python 3.12, Node.js 22, SQLite and an OpenAI API key. The included database contains synthetic data. Model calls can incur charges and send the provider your question, schema details and a preview of the results.
 
----
-
-## Key Features
-
-### SQL generation
-| Technique | Paper | Implementation |
-|---|---|---|
-| Execution-guided refinement | DIN-SQL (Pourreza & Rafiei, 2023) | `SelfCorrectingPipeline` feeds the error back to the model for up to two retries by default |
-| Few-shot RAG retrieval | DAIL-SQL (Gao et al., 2023) | `ExampleStore` — TF-IDF cosine similarity over past successful queries |
-| Schema-aware generation | CHESS (Wang et al., 2024) | `SchemaAnalyzer` — heuristic FK detection, join hints, row counts in prompt |
-| Multi-turn context | — | `ConversationSession` — injects last SQL + columns into follow-up prompts |
-
-### Query processing and results
-- **Semantic query cache** — reuses an earlier result on a cache hit, with a default cosine similarity threshold of 0.92
-- **Ambiguity detection** — flags vague terms (`recent`, `top`, `large`…) and surfaces clarification suggestions
-- **Performance hints** — analyzes WHERE/JOIN/ORDER BY columns and recommends missing indexes (skips PKs/FKs)
-- **SSE streaming** — live SQL token rendering in the browser via `fetch` + `ReadableStream` (not `EventSource`, which doesn't support POST)
-- **CSV + Excel export** — `POST /export` streams file downloads; Excel has bold headers + auto-sized columns
-- **Confidence scoring** — heuristic per-query score based on schema issues, retries, and result emptiness
-- **Schema graph visualization** — interactive SVG with circular layout, bezier edges, solid FK vs dashed inferred
-
-### Evaluation harness
-- Execution accuracy on Spider-format questions using unordered sets of distinct rows
-- Hardness classification: easy / medium / hard / extra_hard (JOIN/GROUP BY/subquery scoring)
-- Mini benchmark: 21 hand-written questions with a SQL execution check across all hardness levels (`scripts/create_mini_benchmark.py`)
-- Optional online retrieval reuses successful predictions within a run, so question order can affect the result
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | Python 3.12 · FastAPI · SQLAlchemy · SSE-Starlette |
-| LLMs | OpenAI (gpt-4o-mini) · Anthropic (claude-opus-4-6) — switchable via env |
-| Embeddings | TF-IDF character bigrams (zero-cost, deterministic) · OpenAI text-embedding-3-small |
-| Database | SQLite (dev) · PostgreSQL-ready |
-| Frontend | React 18 · TypeScript · Vite · Tailwind CSS · Recharts · Framer Motion |
-| Testing | pytest · 212 tests · httpx TestClient |
-
----
-
-## Quick Start
-
-### Prerequisites
-- Python 3.12+
-- Node.js 18+
-- An OpenAI or Anthropic API key
-
-### 1. Clone & install backend
 ```bash
 git clone https://github.com/Yassinekraiem08/nl-to-sql-analytics-system.git
 cd nl-to-sql-analytics-system
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-### 2. Configure environment
+Create a `.env` file in the repository root. The [React client](frontend/src/components/QueryTerminal.tsx) requests OpenAI explicitly. The API also supports Anthropic.
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_API_KEY=your-key-here
+LLM_MODEL=gpt-4o-mini
+DATABASE_URL=sqlite:///./dev.db
+```
+
+Start FastAPI from the repository root.
+
 ```bash
-cp .env.example .env
-# Edit .env — set your API key and provider:
-# LLM_PROVIDER=openai
-# OPENAI_API_KEY=sk-...
-# DATABASE_URL=sqlite:///dev.db
+python -m uvicorn app.api.main:app --reload --reload-dir app
 ```
 
-### 3. Start the backend
-```bash
-uvicorn app.api.main:app --reload --reload-dir app
-# API running on http://127.0.0.1:8000
-# Docs at http://127.0.0.1:8000/docs
-```
+In a second terminal, start the frontend from the same repository. The inline URL overrides the hosted address in `frontend/.env`.
 
-> `dev.db` is included in the repo — pre-seeded with 1 000 users, 60 products, 5 000 orders, ~16 k order items. Run `python scripts/seed_demo.py` to regenerate it.
-
-### 4. Start the frontend
 ```bash
 cd frontend
-npm install
-npm run dev
-# UI running on http://localhost:8080
+npm ci
+VITE_API_URL=http://127.0.0.1:8000 npm run dev
 ```
 
-### 5. Run the tests
-From the repository root, run the test suite in your backend environment.
+Open [QueryMind](http://localhost:8080), [API docs](http://127.0.0.1:8000/docs) or the [database health check](http://127.0.0.1:8000/health).
 
-```bash
-pytest tests/ -v
-```
+## Inside a request
 
----
+- The [streaming route](app/api/routes/stream.py) checks the cache first. On a miss, the [prompt builder](app/core/prompt_builder.py) supplies table relationships and similar past queries.
+- The [SQL validator](app/core/sql_validator.py) checks for a single `SELECT` statement. If execution fails, the model gets the database error and up to two retries.
+- The [trace](app/models/schemas.py) records selected tables, relationships and corrections. A query can execute successfully and still count the wrong thing.
 
-## Sample Queries
+## Tests and evaluation
 
-```
-Top 10 customers by total spend
-Monthly revenue for 2023
-Revenue by product category
-Best-selling products by units sold
-Orders placed by users from New York
-Average order value for completed orders
-```
+From the repository root, run `python -m pytest tests/ -q` in the virtual environment. The [API tests](tests/test_api.py) use SQLite and mock model calls.
 
----
+The [evaluation guide](BENCHMARK.md) explains how to run the 21-question mini benchmark and compare results with reference queries. Its scorer ignores row order and duplicate rows, so check rankings separately.
 
-## Evaluation
-
-From the repository root, generate the questions against `dev.db` and run the evaluation. Model calls use your provider account and may incur charges.
-
-```bash
-python scripts/create_mini_benchmark.py
-python scripts/evaluate_spider.py --demo --provider openai
-```
-
-To explore how reusing earlier correct examples affects later questions, run the same set with online retrieval enabled.
-
-```bash
-python scripts/evaluate_spider.py --demo --provider openai --rag
-```
-
-See [BENCHMARK.md](BENCHMARK.md) for the evaluation protocol, limitations and Spider instructions. No measured execution accuracy or latency is published here.
-
----
-
-## API Reference
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/ask` | Synchronous NL-to-SQL query |
-| `POST` | `/ask/stream` | SSE streaming NL-to-SQL query |
-| `GET` | `/schema` | Full database schema |
-| `GET` | `/schema/graph` | Schema graph with relationship edges |
-| `POST` | `/sessions` | Create conversation session |
-| `GET` | `/sessions/{id}` | Get session history |
-| `DELETE` | `/sessions/{id}` | Delete session |
-| `POST` | `/export` | Export query results as CSV or Excel |
-| `GET` | `/health` | Health check |
-
-Interactive docs: `http://127.0.0.1:8000/docs`
-
----
-
-## Project Structure
-
-```
-├── app/
-│   ├── api/routes/          # FastAPI route handlers
-│   ├── core/                # Pipeline logic
-│   │   ├── pipeline.py          # Self-correcting execution loop
-│   │   ├── schema_analyzer.py   # Relationship graph + heuristic FK detection
-│   │   ├── prompt_builder.py    # Few-shot + schema + context prompt assembly
-│   │   ├── example_store.py     # TF-IDF embedding + cosine similarity retrieval
-│   │   ├── query_cache.py       # Semantic result cache
-│   │   ├── ambiguity.py         # Vague term detection
-│   │   ├── performance_hints.py # Missing index analysis
-│   │   ├── confidence.py        # Per-query confidence scoring
-│   │   └── conversation.py      # Multi-turn session management
-│   ├── db/                  # SQLAlchemy connection
-│   └── models/              # Pydantic schemas
-├── frontend/src/
-│   ├── components/
-│   │   ├── QueryTerminal.tsx    # Main query UI with SSE streaming
-│   │   └── SchemaGraph.tsx      # Interactive SVG schema visualization
-│   └── services/api.ts          # Typed API client
-├── scripts/
-│   ├── seed_demo.py             # Demo database seeder
-│   ├── evaluate_spider.py       # Benchmark evaluation harness
-│   └── create_mini_benchmark.py # Mini benchmark generator
-└── tests/                   # 212 tests across 15 modules
-```
-
----
-
-## Deployment
-
-| Service | Role |
-|---|---|
-| [Railway](https://railway.app) | FastAPI backend + SQLite |
-| [Vercel](https://vercel.com) | React frontend |
-
-**Backend (Railway)** — connects via `Procfile` and `railway.toml`. Set env vars: `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `DATABASE_URL`, `ALLOWED_ORIGINS`.
-
-**Frontend (Vercel)** — set root directory to `frontend`, framework to Vite, and env var `VITE_API_URL` to the Railway backend URL.
-
----
-
-## License
-
-MIT
+[MIT license](LICENSE)
