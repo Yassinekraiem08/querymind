@@ -1,4 +1,4 @@
-import { checkSql, schemaFor, scopeFor } from './schema.js'
+import { checkSql, schemaFor, scopeFor, wantsCustomerCount } from './schema.js'
 
 const MODEL = 'nvidia/nemotron-3.5-lightning-free'
 const GATEWAY = 'https://ai-gateway.vercel.sh/v1'
@@ -19,6 +19,9 @@ function systemPrompt(extended, question) {
   if (scope === 'inventory') return [...task,
     'This is a current stock snapshot without historical data. Use SUM(i.stock) for units on hand. Join inventory i to warehouses w on i.warehouse_id = w.id. For totals per warehouse, return one row per warehouse with its name and total units.',
   ].join('\n')
+  if (wantsCustomerCount(question)) task.push(
+    'Return exactly one row containing a customer count. For order-count thresholds first filter orders, group by user_id and apply HAVING inside a subquery. Then SELECT COUNT(*) AS customers FROM that subquery.',
+  )
   return [...task,
     'Aliases and joins: orders o JOIN users u ON o.user_id = u.id JOIN order_items i ON i.order_id = o.id JOIN products p ON i.product_id = p.id. Include only necessary joins.',
     "Default to o.status = 'completed' unless the question asks for pending, returned, all orders or a status breakdown. Filter o.created_at for order dates.",

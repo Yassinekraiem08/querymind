@@ -43,6 +43,14 @@ export function schemaFor(extended, question) {
     'CREATE TABLE ' + name + ' (' + columns + ');').join('\n')
 }
 
+// "How many customers placed at least N orders?" asks for a single count.
+// A breakdown by city, month, etc. legitimately returns several groups.
+export function wantsCustomerCount(question) {
+  return /^how many (?:(?:distinct|unique) )?(?:customers|buyers|users)\b/i.test(question)
+    && /\b(?:orders|purchases)\b/i.test(question)
+    && !/\b(?:by|per|each|every|grouped|breakdown|monthly|annually|yearly|quarterly|weekly|daily)\b/i.test(question)
+}
+
 // Never run the draft or open a customer database on the server. SQLite resolves
 // column references, aliases, SQL syntax and functions while preparing the plan.
 export function checkSql(sql, extended, question = '') {
@@ -51,13 +59,20 @@ export function checkSql(sql, extended, question = '') {
     const tables = catalogFor(extended, question)
     db.exec(schemaFor(extended, question) + '\nPRAGMA query_only = ON;')
     const reads = new Set()
+    let selects = 0
     let blocked = false
-    db.setAuthorizer((action, table, column) => {
-      if (action === constants.SQLITE_SELECT) return constants.SQLITE_OK
+    db.setAuthorizer((action, table, column, database) => {
+      if (action === constants.SQLITE_SELECT) {
+        selects++
+        return constants.SQLITE_OK
+      }
       if (action === constants.SQLITE_READ && Object.hasOwn(tables, table)) {
         reads.add(table + '.' + column)
         return constants.SQLITE_OK
       }
+      // COUNT(*) over a CTE also reads an empty column without a database name.
+      // This access alone does not satisfy the store read requirement.
+      if (action === constants.SQLITE_READ && database === null && column === '') return constants.SQLITE_OK
       if (action === constants.SQLITE_FUNCTION &&
         !/^(load_extension|readfile|writefile|randomblob|zeroblob|sqlite_.*)$/i.test(column)) return constants.SQLITE_OK
       blocked = true
@@ -72,6 +87,9 @@ export function checkSql(sql, extended, question = '') {
       }
       if (scope === 'inventory' && /\b(units?|stock)\b/i.test(question) && !reads.has('inventory.stock')) {
         return { valid: false, repair: 'Use inventory.stock for the number of units on hand.' }
+      }
+      if (selects === 1 && wantsCustomerCount(question) && /\bGROUP\s+BY\b/i.test(sql)) {
+        return { valid: false, repair: 'Return one customer count. Count the grouped rows with an outer SELECT COUNT(*).' }
       }
       return { valid: true }
     } catch (error) {

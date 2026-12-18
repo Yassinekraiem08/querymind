@@ -244,3 +244,14 @@ test('cross-table questions retain joins and small-store prompts never gain extr
     assert.equal(schemaFor(false, prompt), schemaFor(false))
   }
 })
+
+test('a customer count must not return a separate count for each matching customer', () => {
+  const grouped = 'FROM orders GROUP BY user_id HAVING COUNT(*) >= 3'
+  const wrong = 'SELECT COUNT(DISTINCT user_id) ' + grouped
+  assert.match(checkSql(wrong, false, question).repair, /outer SELECT COUNT/)
+  assert.equal(checkSql('SELECT COUNT(*) FROM (SELECT user_id ' + grouped + ')', false, question).valid, true)
+  assert.equal(checkSql('WITH buyers AS (SELECT user_id ' + grouped + ') SELECT COUNT(*) FROM buyers', true, question).valid, true)
+  assert.equal(checkSql('WITH fake AS (SELECT 1) SELECT COUNT(*) FROM fake', true, question).valid, false)
+  const monthly = "SELECT substr(created_at,1,7), COUNT(DISTINCT user_id) FROM orders GROUP BY 1"
+  assert.equal(checkSql(monthly, false, 'How many customers placed orders each month?').valid, true)
+})
