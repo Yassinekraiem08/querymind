@@ -1,41 +1,51 @@
 # QueryMind
 
-Ask a question in plain English and see the SQL behind the answer. QueryMind streams the query to a React interface, runs it against a relational database, then shows the rows, a summary and a chart when the data fits.
+[Open QueryMind](https://querymind-demo.vercel.app/) · [Compare two rankings](https://querymind-demo.vercel.app/#experiment)
+
+Ask a question about a store’s sales, inspect the SQL and check the answer against the underlying rows. The public demo runs SQLite in your browser with [synthetic data](dev.db) covering 5,000 orders from January 2022 through September 2024. No account or API key is needed.
 
 ## What counts as a sale?
 
-> Which five products sold the most units in completed orders?
+Try **Which products sold the most units?** Then ask **Which products appeared on the most order lines?**
 
-In the [sample database](dev.db), Bluetooth Speaker appears on **180 order lines** but sold **455 units**. Both numbers come from valid SQL. Only one answers the question.
+Bluetooth Speaker leads both lists with 455 units on 180 lines. Monitor Stand moves from second by lines to fifteenth by units. Only **three products** appear in both top-five lists.
 
-Here’s a reference query you can compare with the model’s output.
+The [experiment](docs/ranking-experiment.md) holds the 2,931 completed orders fixed and switches between `SUM(quantity)` and `COUNT(*)`. To reproduce the rankings and cross-check them in Python, run `python3 scripts/ranking_experiment.py` from the repository root with Python 3.10 or newer. The Python script runs both rankings in SQL. The browser computes both totals in one query and sorts the result twice. Neither uses a model.
 
-```sql
-SELECT p.name, SUM(i.quantity) AS units_sold
-FROM order_items AS i
-JOIN products AS p ON p.id = i.product_id
-JOIN orders AS o ON o.id = i.order_id
-WHERE o.status = 'completed'
-GROUP BY p.id, p.name
-ORDER BY units_sold DESC, p.name
-LIMIT 5
-```
+## Guided questions
 
-The distinction is easy to miss in a chart. Inspect the join, the order status and the use of `SUM` before trusting the ranking. [More examples](demo_questions.md) cover averages, dates and joins.
+The [TypeScript parser](frontend/src/lib/questions.ts) matches supported phrases to SQL templates. It defaults to completed orders and declines questions it cannot match. Try changing the year, status or number of results.
+
+- **Monthly revenue for 2023**
+- **Top 10 customers by total spend**
+- **How many pending orders in 2023?**
+- **Orders by city in 2024**
 
 ## Run locally
 
-The demo uses Python 3.12, Node.js 22, SQLite and an OpenAI API key. The included database contains synthetic data. Model calls can incur charges and send the provider your question, schema details and a preview of the results.
+Use Node.js 24. From the repository root, install the frontend, run the tests, build the production bundle and start Vite.
 
 ```bash
-git clone https://github.com/Yassinekraiem08/nl-to-sql-analytics-system.git
-cd nl-to-sql-analytics-system
+cd frontend
+npm ci
+npm test
+npm run build
+npm run dev
+```
+
+Open [localhost:8080](http://localhost:8080/). The guided demo works without the Python server. The SQL editor accepts one read-only SELECT or CTE, displays up to 200 rows and stops queries after five seconds. Put comments after SELECT and use semicolons only at the end.
+
+## Optional model-backed API
+
+For open-ended questions, keep Vite running and open a second terminal in the repository root. Use Python 3.12.
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Create a `.env` file in the repository root. The [React client](frontend/src/components/QueryTerminal.tsx) requests OpenAI explicitly. The API also supports Anthropic.
+Create a root `.env` file. The [query terminal](frontend/src/components/QueryTerminal.tsx) requests OpenAI. The API also supports Anthropic. Model requests can incur charges and send the provider your question, schema details and a preview of the results.
 
 ```dotenv
 LLM_PROVIDER=openai
@@ -44,32 +54,10 @@ LLM_MODEL=gpt-4o-mini
 DATABASE_URL=sqlite:///./dev.db
 ```
 
-Start FastAPI from the repository root.
+Run `python -m uvicorn app.api.main:app --reload --reload-dir app`. Open the [local API terminal](http://localhost:8080/api-mode), [API docs](http://127.0.0.1:8000/docs) or [health check](http://127.0.0.1:8000/health). To use a different API host, set `VITE_API_URL` before starting Vite.
 
-```bash
-python -m uvicorn app.api.main:app --reload --reload-dir app
-```
+The [streaming route](app/api/routes/stream.py) checks the cache, builds a prompt from schema relationships and similar questions, then validates the generated SQL. On execution errors the model gets up to two retries. [Reference queries](demo_questions.md) help check the resulting rows.
 
-In a second terminal, start the frontend from the same repository. The inline URL overrides the hosted address in `frontend/.env`.
-
-```bash
-cd frontend
-npm ci
-VITE_API_URL=http://127.0.0.1:8000 npm run dev
-```
-
-Open [QueryMind](http://localhost:8080), [API docs](http://127.0.0.1:8000/docs) or the [database health check](http://127.0.0.1:8000/health).
-
-## Inside a request
-
-- The [streaming route](app/api/routes/stream.py) checks the cache first. On a miss, the [prompt builder](app/core/prompt_builder.py) supplies table relationships and similar past queries.
-- The [SQL validator](app/core/sql_validator.py) checks for a single `SELECT` statement. If execution fails, the model gets the database error and up to two retries.
-- The [trace](app/models/schemas.py) records selected tables, relationships and corrections. A query can execute successfully and still count the wrong thing.
-
-## Tests and evaluation
-
-From the repository root, run `python -m pytest tests/ -q` in the virtual environment. The [API tests](tests/test_api.py) use SQLite and mock model calls.
-
-The [evaluation guide](BENCHMARK.md) explains how to run the 21-question mini benchmark and compare results with reference queries. Its scorer ignores row order and duplicate rows, so check rankings separately.
+Run `python -m pytest tests/ -q` in the virtual environment. The [evaluation guide](BENCHMARK.md) explains the 21-question benchmark and why rankings need a separate check.
 
 [MIT license](LICENSE)

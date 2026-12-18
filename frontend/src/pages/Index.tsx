@@ -1,234 +1,130 @@
-import { motion } from "framer-motion";
-import {
-  Database, BarChart3, MessageSquare, Zap,
-  ArrowRight, Terminal, Table, FileText,
-} from "lucide-react";
-import QueryTerminal from "@/components/QueryTerminal";
-import SchemaGraph from "@/components/SchemaGraph";
+import { useState, useEffect, useRef } from 'react'
+import { ArrowRight, ArrowUpRight, Boxes, CalendarDays, ChartNoAxesCombined, CircleHelp, Database,
+  FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass } from 'lucide-react'
+import { parseQuestion, questions, type Question } from '@/lib/questions'
+import { useSql } from '@/lib/store'
+import Results from '@/components/Results'
+import SqlEditor from '@/components/SqlEditor'
+import Schema from '@/components/Schema'
+import Experiment from '@/components/Experiment'
 
-const ease: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const tabs = [
+  { id: 'explore', title: 'Explore', icon: Compass },
+  { id: 'experiment', title: 'Experiment', icon: FlaskConical },
+  { id: 'schema', title: 'Schema', icon: Database },
+]
+const [units, monthly, categories, customers, cities, lines] = questions
+const examples = [
+  { q: monthly, icon: ChartNoAxesCombined }, { q: units, icon: Boxes },
+  { q: categories, icon: LayoutGrid }, { q: customers, icon: Users },
+  { q: cities, icon: MapPin }, { q: lines, icon: FileText },
+]
+const currentPage = () => tabs.find(tab => '#' + tab.id === location.hash)?.id ?? 'explore'
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 24 },
-  visible: (i: number) => ({
-    opacity: 1, y: 0,
-    transition: { delay: i * 0.1, duration: 0.7, ease },
-  }),
-};
+function Guide({ ask }: { ask: (text: string) => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  return <>
+    <button className="qm-guide" onClick={() => ref.current?.showModal()}><CircleHelp />Question guide</button>
+    <dialog ref={ref} aria-label="Question guide">
+      <header><h2>Question guide</h2><button aria-label="Close guide" onClick={() => ref.current?.close()}><X /></button></header>
+      <p>Each supported phrase maps to a SQL template. The public demo runs SQLite in this browser without a language model. It starts with completed orders.</p>
+      <p>Try a year from 2022 to 2024, a status (completed, pending or returned), or a top list of up to 50. The data ends in September 2024.</p>
+      {['Top 3 products by units sold in 2024', 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022'].map(text =>
+        <button className="qm-suggestion" key={text} onClick={() => { ref.current?.close(); ask(text) }}>{text}<ArrowRight size={16} /></button>)}
+      <p>For other questions, choose Edit SQL. Run a single read-only SELECT, with up to 200 rows displayed.</p>
+    </dialog>
+  </>
+}
 
-const features = [
-  { icon: MessageSquare, title: "Natural Language Input",     desc: "Ask questions in plain English. No SQL knowledge required." },
-  { icon: Database,      title: "Intelligent SQL Generation", desc: "Schema-aware query builder that resolves joins and aliases automatically." },
-  { icon: Table,         title: "Structured Tables",          desc: "Results rendered as sortable, filterable data tables." },
-  { icon: BarChart3,     title: "Auto-Generated Charts",      desc: "Visualizations chosen based on data shape and query intent." },
-  { icon: FileText,      title: "Narrative Explanations",     desc: "Plain-English summaries that explain what the data means." },
-  { icon: Zap,           title: "Streaming Pipeline",         desc: "Follow the query from SQL generation to the final chart." },
-];
-
-const steps = [
-  { num: "01", label: "Ask",     detail: "Type any question about your data in plain English." },
-  { num: "02", label: "Parse",   detail: "Intent mapped to schema, joins resolved, validated SQL generated." },
-  { num: "03", label: "Execute", detail: "Query runs against your database with sandboxed read-only access." },
-  { num: "04", label: "Respond", detail: "Table + chart + narrative returned in a single unified response." },
-];
-
-export default function LandingPage() {
-  return (
-    <div className="min-h-screen bg-background overflow-hidden">
-
-      {/* Nav */}
-      <nav className="fixed top-0 inset-x-0 z-50 surface-glass">
-        <div className="container flex items-center justify-between h-14">
-          <div className="flex items-center gap-2">
-            <Terminal className="h-5 w-5 text-primary" />
-            <span className="font-semibold tracking-tight text-foreground">QueryMind</span>
-          </div>
-          <div className="hidden sm:flex items-center gap-6 text-sm text-muted-foreground">
-            <a href="#features" className="hover:text-foreground transition-colors">Features</a>
-            <a href="#how"      className="hover:text-foreground transition-colors">How it works</a>
-            <a href="#demo"     className="hover:text-foreground transition-colors">Demo</a>
-          </div>
-          <a
-            href="#demo"
-            className="flex items-center gap-1.5 text-sm font-medium bg-primary text-primary-foreground px-3 py-1.5 rounded-md hover:opacity-90 transition-opacity"
-          >
-            Try demo <ArrowRight className="h-3.5 w-3.5" />
-          </a>
+export default function Index() {
+  const [page, setPage] = useState(currentPage)
+  const [text, setText] = useState(monthly.prompt)
+  const [hint, setHint] = useState(false)
+  const [request, setRequest] = useState<{ question: Question | null, sql: string, run: number }>({
+    question: monthly, sql: monthly.sql, run: 0,
+  })
+  const { question, sql, run } = request
+  const { data, error, isFetching, refetch } = useSql(sql, run)
+  useEffect(() => {
+    const navigate = () => {
+      setPage(currentPage())
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
+  function ask(prompt: string) {
+    const q = parseQuestion(prompt)
+    setText(prompt)
+    setHint(!q)
+    if (q) setRequest({ question: q, sql: q.sql, run: run + 1 })
+  }
+  function custom(statement: string) {
+    setHint(false)
+    setText('')
+    setRequest({ question: null, sql: statement, run: run + 1 })
+    if (page !== 'explore') location.hash = 'explore'
+  }
+  return <div className="qm">
+    <header className="qm-nav">
+      <div className="qm-width">
+        <a className="qm-logo" href="#explore"><img src="/favicon.svg" alt="" />QueryMind</a>
+        <nav aria-label="Main">
+          {tabs.map(({ id, title, icon: Icon }) =>
+            <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined}><Icon />{title}</a>)}
+        </nav>
+        <div className="qm-links">
+          <span><i />Browser SQLite</span>
+          <a href="https://github.com/Yassinekraiem08/nl-to-sql-analytics-system" target="_blank" rel="noreferrer" aria-label="View on GitHub"><Github />GitHub<ArrowUpRight /></a>
         </div>
-      </nav>
-
-      {/* Hero */}
-      <section className="container pt-32 pb-20">
-        <motion.div initial="hidden" animate="visible" className="max-w-3xl">
-          <motion.div
-            variants={fadeUp} custom={0}
-            className="inline-flex items-center gap-2 text-xs font-mono text-primary border border-primary/30 bg-primary/5 px-3 py-1 rounded-full mb-6"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse-glow" />
-            NL-to-SQL Analytics Engine
-          </motion.div>
-
-          <motion.h1
-            variants={fadeUp} custom={1}
-            className="text-5xl font-bold leading-tight tracking-tight text-foreground mb-4"
-          >
-            Ask questions in{" "}
-            <span className="text-gradient">plain English.</span>
-            <br />
-            Get SQL-powered insights.
-          </motion.h1>
-
-          <motion.p
-            variants={fadeUp} custom={2}
-            className="text-lg text-muted-foreground leading-relaxed mb-6 max-w-lg"
-          >
-            Ask a question and inspect the SQL, results table, chart and plain-English summary.
-          </motion.p>
-
-          <motion.div variants={fadeUp} custom={3} className="flex items-center gap-3 mb-8 text-xs font-mono text-muted-foreground/60">
-            <span>212 tests</span>
-            <span className="text-border">·</span>
-            <span>SQLite + PostgreSQL</span>
-            <span className="text-border">·</span>
-            <span>Self-correcting pipeline</span>
-            <span className="text-border">·</span>
-            <span>Streaming results</span>
-          </motion.div>
-
-          <motion.div variants={fadeUp} custom={4} className="flex items-center gap-4">
-            <a
-              href="#demo"
-              className="flex items-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity"
-            >
-              Try a query <ArrowRight className="h-4 w-4" />
-            </a>
-            <a href="#how" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              How it works →
-            </a>
-          </motion.div>
-        </motion.div>
-      </section>
-
-      {/* Live demo */}
-      <section id="demo" className="container pb-24">
-        <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true }}
-          className="max-w-2xl"
-        >
-          <motion.div variants={fadeUp} custom={0} className="mb-6">
-            <h2 className="text-2xl font-bold text-foreground mb-1">Query console</h2>
-            <p className="text-sm text-muted-foreground">
-              Choose a sample question or write your own. Queries require a running API.
-            </p>
-          </motion.div>
-
-          <motion.div variants={fadeUp} custom={1}>
-            <QueryTerminal />
-          </motion.div>
-        </motion.div>
-      </section>
-
-      {/* Schema graph */}
-      <section id="schema" className="container max-w-4xl pb-24">
-        <motion.div
-          initial="hidden" whileInView="visible" viewport={{ once: true }}
-          className="mb-8"
-        >
-          <motion.div variants={fadeUp} custom={0} className="mb-1 flex items-center gap-3">
-            <h2 className="text-2xl font-bold text-foreground">Schema intelligence</h2>
-            <span className="flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded-full border border-primary/30 bg-primary/5 text-primary">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-              database schema
-            </span>
-          </motion.div>
-          <motion.p variants={fadeUp} custom={1} className="text-sm text-muted-foreground">
-            Introspected at runtime — tables, foreign keys, and row counts pulled directly from the database.
-            Click a node to inspect columns.
-          </motion.p>
-        </motion.div>
-        <motion.div
-          initial="hidden" whileInView="visible" viewport={{ once: true }}
-          variants={fadeUp} custom={2}
-        >
-          <SchemaGraph />
-        </motion.div>
-      </section>
-
-      {/* Features */}
-      <section id="features" className="container max-w-5xl pb-24">
-        <motion.div
-          initial="hidden" whileInView="visible" viewport={{ once: true }}
-          className="text-center mb-14"
-        >
-          <motion.h2 variants={fadeUp} custom={0} className="text-3xl font-bold text-foreground mb-2">
-            Built for speed and clarity
-          </motion.h2>
-          <motion.p variants={fadeUp} custom={1} className="text-muted-foreground">
-            Every component designed to minimize time from question to insight.
-          </motion.p>
-        </motion.div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {features.map((f, i) => (
-            <motion.div
-              key={f.title}
-              initial="hidden" whileInView="visible" viewport={{ once: true }}
-              variants={fadeUp} custom={i}
-              className="group p-5 rounded-xl border border-border bg-card hover:border-primary/40 hover:glow-sm transition-all duration-300"
-            >
-              <f.icon className="h-5 w-5 text-primary mb-3" />
-              <h3 className="font-semibold text-sm mb-1.5 text-foreground">{f.title}</h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">{f.desc}</p>
-            </motion.div>
-          ))}
+      </div>
+    </header>
+    <main className="qm-width">
+      {page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
+        <div className="qm-heading">
+          <div><h1>Sales explorer</h1>
+            <p>Ask a guided question or write SQL to explore 5,000 synthetic orders.</p></div>
+          <div className="qm-dates"><CalendarDays size={16} />Jan 2022 – Sep 2024</div>
         </div>
-      </section>
-
-      {/* How it works */}
-      <section id="how" className="container max-w-3xl pb-24">
-        <motion.div
-          initial="hidden" whileInView="visible" viewport={{ once: true }}
-          className="text-center mb-14"
-        >
-          <motion.h2 variants={fadeUp} custom={0} className="text-3xl font-bold text-foreground mb-2">
-            How it works
-          </motion.h2>
-          <motion.p variants={fadeUp} custom={1} className="text-muted-foreground">
-            Four steps. One seamless pipeline.
-          </motion.p>
-        </motion.div>
-
-        <div className="space-y-4">
-          {steps.map((s, i) => (
-            <motion.div
-              key={s.num}
-              initial="hidden" whileInView="visible" viewport={{ once: true }}
-              variants={fadeUp} custom={i}
-              className="flex items-start gap-5 p-5 rounded-xl border border-border bg-card"
-            >
-              <span className="font-mono text-xs text-primary font-bold mt-0.5 shrink-0">{s.num}</span>
-              <div>
-                <h3 className="font-semibold text-sm mb-1 text-foreground">{s.label}</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">{s.detail}</p>
-              </div>
-            </motion.div>
-          ))}
+        <form className="qm-search" onSubmit={e => { e.preventDefault(); ask(text) }}>
+          <Search aria-hidden size={22} />
+          <textarea rows={1} aria-label="Sales question" placeholder="Try “Monthly revenue for 2023”" autoComplete="off" maxLength={240}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                if (text.trim() && !isFetching) ask(text)
+              }
+            }}
+            value={text} onChange={e => { setText(e.target.value); setHint(false) }} />
+          <button className="qm-primary" type="submit" disabled={!text.trim() || isFetching}><Play size={15} fill="currentColor" />Run query</button>
+        </form>
+        {hint && <p role="alert" className="qm-warning">That question didn’t match a template. Try “Top 3 products in 2023” or edit the SQL below. The last result is still shown.</p>}
+        <div className="qm-options">
+          {examples.map(({ q, icon: Icon }) =>
+            <button key={q.id} aria-pressed={q.sql === sql} onClick={() => ask(q.prompt)}><Icon />{q.title}</button>)}
+          <Guide ask={ask} />
         </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-border">
-        <div className="container flex items-center justify-between py-6 text-xs text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-primary" />
-            <span className="font-medium text-foreground">QueryMind</span>
-          </div>
-          <span>Built with Python, SQL, and good taste. · <a href="https://github.com/Yassinekraiem08/nl-to-sql-analytics-system" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors underline underline-offset-2">GitHub</a></span>
+        <div className="qm-work">
+          {data ? <Results key={'result-' + run} q={question} data={data} /> :
+            <section className="qm-card qm-message" role="status">
+              {error ? <><h2>Query couldn’t run</h2><p>{error.message}</p><button onClick={() => refetch()}>Try again</button></> : 'Running query…'}
+            </section>}
+          <SqlEditor key={'editor-' + run} sql={sql} custom={!question} busy={isFetching} reset={() => ask(monthly.prompt)} onRun={custom} />
         </div>
-      </footer>
-
-    </div>
-  );
+        <a className="qm-banner" href="#experiment">
+          <div className="qm-lab"><FlaskConical size={23} /></div>
+          <div><h2>What makes a best seller?</h2>
+            <p>Only three products make the top five by both order lines and units sold.</p></div>
+          <svg aria-hidden="true" viewBox="0 0 116 54">
+            {[['#5748ec', 9, 9], ['#16a18b', 27, 45], ['#a28cf5', 45, 27]].map(([color, a, b]) =>
+              <g key={color} stroke={String(color)} strokeWidth="2.5" fill="white">
+                <path d={'M6 ' + a + ' C60 ' + a + ' 56 ' + b + ' 110 ' + b} fill="none" />
+                <circle cx="6" cy={a} r="4" /><circle cx="110" cy={b} r="4" />
+              </g>)}
+          </svg>
+          <span>View experiment <ArrowRight size={17} /></span>
+        </a>
+      </>}
+    </main>
+  </div>
 }

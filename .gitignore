@@ -2,7 +2,6 @@
 .env
 *.env
 frontend/.env.local
-!frontend/.env
 
 # Python
 __pycache__/
@@ -30,11 +29,12 @@ env/
 .coverage
 htmlcov/
 
-# Database files (dev.db is committed — demo data for Railway)
+# Database files (dev.db is committed — synthetic sample data)
 *.db
 *.sqlite
 *.sqlite3
 !dev.db
+!frontend/public/store.db
 
 # Frontend build + dependencies
 frontend/node_modules/
