@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHandler } from '../server/gateway.js'
+import { checkSql, schemaFor } from '../server/schema.js'
 
 const origin = 'https://example.com'
 const model = 'nvidia/nemotron-3.5-lightning-free'
@@ -207,5 +208,39 @@ test('a second bad draft stops, while unsafe SQL gets no additional attempt', as
     const { handle, calls } = fixture({ content: JSON.stringify({ sql: statement }) })
     assert.equal((await handle(request())).status, 422)
     assert.equal(calls.length, expectedCalls)
+  }
+})
+
+test('refund reports use the refund period and reject order date substitution', async () => {
+  const question = 'Which reasons account for the most refunds in 2025?'
+  const wrong = "SELECT r.reason, SUM(r.refund_amount) FROM returns r JOIN orders o ON r.order_id=o.id WHERE o.created_at LIKE '2025%' GROUP BY r.reason"
+  assert.equal(checkSql(wrong, true).valid, true)
+  assert.equal(checkSql(wrong, true, question).valid, false)
+  assert.match(checkSql('SELECT SUM(refund_amount) FROM returns', true, question).repair, /refunded_at/)
+  const sql = "SELECT reason, SUM(refund_amount) FROM returns WHERE refunded_at LIKE '2025%' GROUP BY reason"
+  const { handle, calls } = fixture({ content: JSON.stringify({ sql }) })
+  const response = await handle(request({ body: JSON.stringify({ dataset: 'extended', question }) }))
+  assert.equal(response.status, 200)
+  const prompt = (await calls[1].json()).messages[0].content
+  assert.match(prompt, /CREATE TABLE returns/)
+  assert.doesNotMatch(prompt, /CREATE TABLE orders/)
+})
+
+test('warehouse stock totals omit unrequested product categories', () => {
+  const question = 'How many units are in stock per warehouse?'
+  const split = 'SELECT w.name, p.category, SUM(i.stock) FROM inventory i JOIN warehouses w ON w.id=i.warehouse_id JOIN products p ON p.id=i.product_id GROUP BY w.id, p.category'
+  assert.equal(checkSql(split, true, question).valid, false)
+  assert.equal(checkSql(split, true, question + ' Split by product category.').valid, true)
+  assert.equal(checkSql('SELECT COUNT(*) FROM inventory', true, question).valid, false)
+  const total = 'SELECT w.name, SUM(i.stock) FROM inventory i JOIN warehouses w ON w.id=i.warehouse_id GROUP BY w.id'
+  assert.equal(checkSql(total, true, question).valid, true)
+})
+
+test('cross-table questions retain joins and small-store prompts never gain extra tables', () => {
+  for (const prompt of ['Refunds by customer city', 'Refunds for orders placed in May', 'Stock by supplier', 'Stock value by category']) {
+    assert.equal(schemaFor(true, prompt), schemaFor(true))
+  }
+  for (const prompt of ['Refund amounts in 2025', 'Stock by warehouse']) {
+    assert.equal(schemaFor(false, prompt), schemaFor(false))
   }
 })

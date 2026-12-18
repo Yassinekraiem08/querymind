@@ -25,7 +25,7 @@ The [experiment](docs/ranking-experiment.md) holds the 2,931 completed orders fi
 
 The public demo starts in guided mode. **Ask AI** sends your question and the selected store’s schema to NVIDIA through Vercel AI Gateway when you choose **Generate SQL**. [NVIDIA logs prompts and output at this free endpoint](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free). Leave out private information. The database rows and results stay in the browser.
 
-The [validator](frontend/server/schema.js) prepares the draft against an empty copy of the selected schema. If SQLite detects a repairable mistake, such as an unknown column, the model gets one retry. A valid query can still answer the wrong question. Inspect the joins, dates and aggregation in the SQL panel.
+The [validator](frontend/server/schema.js) prepares the draft against an empty copy of the selected schema. Simple refund and stock questions use a smaller set of tables so the model can’t confuse refund dates with order dates or add unrelated product categories. For a repairable mistake such as an unknown column, the model gets one retry. A valid query can still answer the wrong question. Inspect the joins, dates and aggregation in the SQL panel.
 
 The [server function](frontend/api/ask.js) authenticates with [Vercel OIDC](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc). To enable it on another deployment, verify AI Gateway access, set `VITE_ENABLE_ASK_AI=true` for build and runtime, and redeploy. Leave it unset to disable the controls and endpoint. Keep credentials out of Vite environment variables.
 
@@ -53,6 +53,10 @@ npm run dev
 ```
 
 Open [localhost:8080](http://localhost:8080/). Vite alone serves the guided demo and SQL editor. Ask AI requires the Vercel function runtime with project OIDC and access to the free model. The automated endpoint tests mock the gateway. The SQL editor accepts one read-only SELECT or CTE, displays up to 200 rows and stops queries after five seconds. Put comments after SELECT and use semicolons only at the end.
+
+### Check the six examples
+
+From `frontend`, run `node scripts/reference-answers.mjs` after generating the store. The [reference SQL](frontend/scripts/reference-answers.mjs) runs offline. Select each [example](frontend/src/lib/ask.ts) in **Ask AI**, click **Generate SQL** and compare the rows using the table view. Check amounts to the cent, average units to two decimals and counts exactly. Match warehouse totals by name and check the order of ranked lists. Record failed requests separately from wrong answers. These examples helped develop the prompts, so they measure regressions on familiar questions only.
 
 ## Optional model-backed API
 

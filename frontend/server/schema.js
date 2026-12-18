@@ -19,24 +19,43 @@ const largeCatalog = {
   returns: 'id, order_id, reason, refunded_at, refund_amount',
 }
 
-export function schemaFor(extended) {
-  return Object.entries(extended ? largeCatalog : catalog).map(([name, columns]) =>
+// Keep the full schema for cross-table questions. A refund has its own date,
+// and a stock snapshot has no order status, sales period or price.
+export function scopeFor(extended, question = '') {
+  if (!extended || /\b(orders?|ordered|purchases?|purchased|customers?|users?|segments?|sales?|sold|revenue|products?|items?|categor(?:y|ies)|suppliers?|promotions?|discounts?|brands?|rates?|percent\w*|electronics|clothing|sports|books|beauty|kitchen)\b/i.test(question)) return 'store'
+  const refunds = /\brefund(?:s|ed|ing)?\b/i.test(question)
+  const stock = /\b(stock|inventory|on hand)\b/i.test(question)
+  if (refunds && !stock && !/\b(warehouses?|depots?|cities|city|locations?)\b/i.test(question)) return 'refunds'
+  if (stock && !refunds && !/\breturns?\b/i.test(question)) return 'inventory'
+  return 'store'
+}
+
+function catalogFor(extended, question) {
+  switch (scopeFor(extended, question)) {
+    case 'refunds': return { returns: largeCatalog.returns }
+    case 'inventory': return { warehouses: largeCatalog.warehouses, inventory: largeCatalog.inventory }
+    default: return extended ? largeCatalog : catalog
+  }
+}
+
+export function schemaFor(extended, question) {
+  return Object.entries(catalogFor(extended, question)).map(([name, columns]) =>
     'CREATE TABLE ' + name + ' (' + columns + ');').join('\n')
 }
 
 // Never run the draft or open a customer database on the server. SQLite resolves
 // column references, aliases, SQL syntax and functions while preparing the plan.
-export function checkSql(sql, extended) {
+export function checkSql(sql, extended, question = '') {
   const db = new DatabaseSync(':memory:')
   try {
-    const tables = extended ? largeCatalog : catalog
-    db.exec(schemaFor(extended) + '\nPRAGMA query_only = ON;')
-    let readsStore = false
+    const tables = catalogFor(extended, question)
+    db.exec(schemaFor(extended, question) + '\nPRAGMA query_only = ON;')
+    const reads = new Set()
     let blocked = false
     db.setAuthorizer((action, table, column) => {
       if (action === constants.SQLITE_SELECT) return constants.SQLITE_OK
       if (action === constants.SQLITE_READ && Object.hasOwn(tables, table)) {
-        readsStore = true
+        reads.add(table + '.' + column)
         return constants.SQLITE_OK
       }
       if (action === constants.SQLITE_FUNCTION &&
@@ -46,7 +65,15 @@ export function checkSql(sql, extended) {
     })
     try {
       db.prepare('EXPLAIN QUERY PLAN ' + sql)
-      return readsStore && !blocked ? { valid: true } : { valid: false }
+      if (!reads.size || blocked) return { valid: false }
+      const scope = scopeFor(extended, question)
+      if (scope === 'refunds' && /\b20\d\d\b/.test(question) && !reads.has('returns.refunded_at')) {
+        return { valid: false, repair: 'Filter the requested refund period using returns.refunded_at.' }
+      }
+      if (scope === 'inventory' && /\b(units?|stock)\b/i.test(question) && !reads.has('inventory.stock')) {
+        return { valid: false, repair: 'Use inventory.stock for the number of units on hand.' }
+      }
+      return { valid: true }
     } catch (error) {
       if (blocked) return { valid: false }
       const message = String(error.message)
