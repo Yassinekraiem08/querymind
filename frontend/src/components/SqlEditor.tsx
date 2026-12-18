@@ -11,9 +11,9 @@ function syntax(sql: string) {
   </span>)
 }
 
-type Props = { sql: string, reset: () => void, onRun: (sql: string) => void, busy: boolean, custom: boolean }
+type Props = { sql: string, reset: () => void, onRun: (sql: string) => void, busy: boolean, source: 'guided' | 'ai' | 'custom' }
 
-export default function SqlEditor({ sql, reset, onRun, busy, custom }: Props) {
+export default function SqlEditor({ sql, reset, onRun, busy, source }: Props) {
   const [draft, setDraft] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   async function copy() {
@@ -32,7 +32,7 @@ export default function SqlEditor({ sql, reset, onRun, busy, custom }: Props) {
   }
   return <section className="qm-code qm-card" aria-label="SQL editor">
     <header>
-      <h2><Code2 size={20} /> {custom ? 'Custom SQL' : 'Generated SQL'}</h2>
+      <h2><Code2 size={20} /> {source === 'custom' ? 'Custom SQL' : source === 'ai' ? 'AI-generated SQL' : 'Guided SQL'}</h2>
       <button className="qm-copy" onClick={copy} aria-label="Copy SQL">
         {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy'}
       </button>
@@ -50,8 +50,8 @@ export default function SqlEditor({ sql, reset, onRun, busy, custom }: Props) {
         <button onClick={() => setDraft(null)}>Cancel</button>
         <button className="qm-edit" disabled={!draft.trim() || busy} onClick={submit}><Play />Run SQL</button>
       </> : <>
-        {custom ? <button onClick={reset}><RotateCcw />Reset query</button> : <span>SQLite</span>}
-        <button className="qm-edit" onClick={() => setDraft(sql)}><Pencil />Edit SQL</button>
+        {source !== 'guided' ? <button onClick={reset}><RotateCcw />Reset query</button> : <span>SQLite</span>}
+        <button className="qm-edit" disabled={busy} onClick={() => setDraft(sql)}><Pencil />Edit SQL</button>
       </>}
     </footer>
   </section>

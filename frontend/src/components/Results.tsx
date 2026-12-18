@@ -5,7 +5,7 @@ import type { Question } from '@/lib/questions'
 import type { Result, Cell } from '@/lib/query'
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
-const number = new Intl.NumberFormat('en-US')
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 })
 const month = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const monthName = (key: string) => month.format(new Date(key + '-01T00:00Z'))
 const format = (value: number, q: Question) => (q.format === 'currency' ? money : number).format(value)
@@ -62,26 +62,41 @@ function Graphic({ q, data }: { q: Question, data: Result }) {
     <strong>{data.rows[0][1] === null ? 'No matching sales' : format(Number(data.rows[0][1]), q)}</strong>
     <p>{q.description}</p>
   </div>
-  const max = Math.max(1, ...data.rows.map(r => Number(r[1])))
+  return <Bars data={data} label={q.label} metric={q.metric} display={v => format(v, q)} />
+}
+
+function Bars({ data, label, metric, display }: {
+  data: Result, label: string, metric: string, display: (value: number) => string
+}) {
+  const max = Math.max(0, ...data.rows.map(r => Number(r[1]))) || 1
   return <div className="qm-bars">
-    <div><span>{q.label}</span><span>{q.metric}</span></div>
+    <div><span>{label}</span><span>{metric}</span></div>
     {data.rows.map(([label, value], i) => <div key={i}>
       <span>{label}</span>
       <div><b style={{ width: (100 * Number(value) / max) + '%' }} /></div>
-      <strong>{format(Number(value), q)}</strong>
+      <strong>{display(Number(value))}</strong>
     </div>)}
   </div>
 }
 
-export default function Results({ q, data }: { q: Question | null, data: Result }) {
-  const [table, setTable] = useState(!q)
+function columnName(name: string) {
+  return name.replace(/_/g, ' ').replace(/^./, first => first.toUpperCase())
+}
+
+export default function Results({ q, data, ai = false }: { q: Question | null, data: Result, ai?: boolean }) {
+  const single = ai && data.columns.length === 1 && data.rows.length === 1 && typeof data.rows[0][0] === 'number'
+  const bars = ai && data.columns.length === 2 && data.rows.length > 1 && data.rows.length <= 20 &&
+    data.rows.every(([label, value]) => typeof label === 'string' && label.length <= 28 &&
+      typeof value === 'number' && Number.isFinite(value) && value >= 0)
+  const graphic = !!q || single || bars
+  const [table, setTable] = useState(!graphic)
   const count = data.rows.length
   return <section className="qm-card qm-results" aria-label="Query results">
     <header>
       <h2>{q?.title ?? 'Query results'}</h2>
       <div className="qm-actions">
-        {q && <div className="qm-tabs">
-          <button aria-pressed={!table} onClick={() => setTable(false)}><ChartNoAxesCombined />Chart</button>
+        {graphic && <div className="qm-tabs">
+          <button aria-pressed={!table} onClick={() => setTable(false)}><ChartNoAxesCombined />{single ? 'Value' : 'Chart'}</button>
           <button aria-pressed={table} onClick={() => setTable(true)}><Table2 />Table</button>
         </div>}
         <button onClick={() => download(data, q?.id ?? 'results')} className="qm-icon" title="Download CSV" aria-label="Download CSV"><Download /></button>
@@ -89,6 +104,11 @@ export default function Results({ q, data }: { q: Question | null, data: Result 
     </header>
     <div className="qm-body">
       {!count ? <p className="qm-message">No rows matched this query.</p> :
+        !table && single ? <div className="qm-scalar">
+          <span>{columnName(data.columns[0])}</span>
+          <strong>{Number(data.rows[0][0]).toLocaleString('en-US', { maximumFractionDigits: 10 })}</strong>
+        </div> :
+        !table && bars ? <Bars data={data} label={columnName(data.columns[0])} metric={columnName(data.columns[1])} display={v => number.format(v)} /> :
         !table && q ? <Graphic q={q} data={data} /> :
         <div className="qm-scroll" tabIndex={0}>
           <table><thead><tr>{data.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead>

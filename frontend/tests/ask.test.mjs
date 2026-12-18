@@ -1,0 +1,153 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHandler } from '../server/gateway.js'
+
+const origin = 'https://example.com'
+const model = 'nvidia/nemotron-3.5-lightning-free'
+const token = 'test-only-oidc-token'
+const question = 'How many customers placed at least three completed orders in 2023?'
+const sql = 'SELECT COUNT(*) AS total FROM orders;'
+const catalog = [{ id: model, pricing: { input: '0', output: '0' } }]
+
+function request({ method = 'POST', ip = '192.0.2.1', headers, body = JSON.stringify({ question }) } = {}) {
+  return new Request(origin + '/api/ask', {
+    method,
+    headers: {
+      origin, 'content-type': 'application/json',
+      'x-forwarded-for': ip, 'x-vercel-forwarded-for': ip, 'x-real-ip': ip,
+      ...headers,
+    },
+    body: method === 'GET' ? undefined : body,
+  })
+}
+
+// All calls run against this in-memory gateway, including the price check.
+function fixture({ models = catalog, content = JSON.stringify({ sql }), status = 200 } = {}) {
+  const calls = []
+  let time = Date.UTC(2026, 0, 1)
+  const handle = createHandler({
+    now: () => time,
+    getToken: async () => token,
+    fetchImpl: async (url, options) => {
+      const req = new Request(url, options)
+      calls.push(req)
+      if (new URL(req.url).pathname === '/v1/models') return Response.json({ data: models })
+      if (status !== 200) return Response.json({ error: { message: 'internal failure ' + token } }, { status })
+      return Response.json({ choices: [{ message: { content } }] })
+    },
+  })
+  return { calls, handle, advance: ms => { time += ms } }
+}
+
+async function rejected(response) {
+  assert.ok(response.status >= 400, 'Expected an error response')
+  const data = await response.json()
+  assert.deepEqual(Object.keys(data), ['error'])
+  assert.ok(typeof data.error === 'string' && data.error.trim())
+  assert.doesNotMatch(data.error, /internal failure|test-only-oidc-token/i)
+}
+
+test('a valid question checks pricing, calls only the fixed model and returns SQL', async () => {
+  const { handle, calls } = fixture()
+  const response = await handle(request())
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { sql, model })
+  assert.deepEqual(calls.map(r => [r.method, new URL(r.url).pathname]), [
+    ['GET', '/v1/models'], ['POST', '/v1/chat/completions'],
+  ])
+  assert.equal(calls[1].headers.get('authorization'), 'Bearer ' + token)
+  const body = await calls[1].json()
+  assert.equal(body.model, model)
+  assert.deepEqual(body.messages.map(m => m.role), ['system', 'user'])
+  assert.ok(body.messages[1].content.includes(question))
+  assert.ok(!JSON.stringify(body).includes(token))
+})
+
+test('cross-origin, malformed and out-of-contract inputs never reach the gateway', async () => {
+  for (const options of [
+    { method: 'GET' },
+    { headers: { origin: 'https://unrelated.example' } },
+    { headers: { 'content-type': 'text/plain' } },
+    { body: '{' },
+    ...[null, {}, { question: 42 }, { question: '  ' }, { question: 'x'.repeat(241) },
+      { question, model: 'other' }, { question, messages: [] }].map(data => ({ body: JSON.stringify(data) })),
+  ]) {
+    const { handle, calls } = fixture()
+    await rejected(await handle(request(options)))
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('a missing model or unknown or nonzero price stops before inference', async () => {
+  for (const models of [
+    [], [{ id: model }], [{ id: model, pricing: { input: '0' } }],
+    [{ id: model, pricing: { input: '0.000001', output: '0' } }],
+    [{ id: model, pricing: { input: '0', output: '0.000001' } }],
+  ]) {
+    const { handle, calls } = fixture({ models })
+    await rejected(await handle(request()))
+    assert.deepEqual(calls.map(r => new URL(r.url).pathname), ['/v1/models'])
+  }
+})
+
+test('upstream errors and malformed model responses do not expose internal data', async () => {
+  for (const options of [{ status: 502 }, { content: 'internal failure ' + token }, { content: '{}' }]) {
+    const { handle, calls } = fixture(options)
+    await rejected(await handle(request()))
+    assert.equal(calls.length, 2)
+  }
+})
+
+test('the model cannot send writes or multiple statements to the browser', async () => {
+  for (const statement of [
+    'DELETE FROM orders',
+    'WITH t AS (SELECT 1) UPDATE products SET price = 0 RETURNING price',
+    'SELECT 1; SELECT 2;',
+    'SELECT 1; DELETE FROM products',
+  ]) {
+    const { handle, calls } = fixture({ content: JSON.stringify({ sql: statement }) })
+    await rejected(await handle(request()))
+    assert.equal(calls.length, 2)
+  }
+})
+
+test('each IP gets five requests per minute and a blocked request makes no upstream calls', async () => {
+  const { handle, advance, calls } = fixture()
+  for (let i = 0; i < 5; i++) assert.equal((await handle(request())).status, 200)
+  const before = calls.length
+  const blocked = await handle(request())
+  assert.equal(blocked.status, 429)
+  await rejected(blocked)
+  assert.equal(calls.length, before)
+  assert.equal((await handle(request({ ip: '192.0.2.2' }))).status, 200)
+  advance(60_001)
+  assert.equal((await handle(request())).status, 200)
+})
+
+test('a timeout returns a safe error and does not retry', async t => {
+  t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort())
+  let calls = 0
+  const handle = createHandler({
+    getToken: async () => token,
+    fetchImpl: async (_, { signal }) => {
+      calls++
+      signal.throwIfAborted()
+    },
+  })
+  const result = await handle(request())
+  assert.equal(result.status, 504)
+  await rejected(result)
+  assert.equal(calls, 1)
+})
+
+test('a missing deployment identity makes no model requests', async () => {
+  let called = false
+  const handle = createHandler({
+    getToken: async () => { throw new Error(token) },
+    fetchImpl: async () => { called = true },
+  })
+  const result = await handle(request())
+  assert.equal(result.status, 503)
+  await rejected(result)
+  assert.equal(called, false)
+})

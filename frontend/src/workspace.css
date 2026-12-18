@@ -247,3 +247,20 @@
   .qm-peak { display: none; }
   .qm-card footer { font-size: 10px; }
 }
+
+.qm-heading-side { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
+.qm-heading-side .qm-dates { align-self: center; margin-bottom: 0; }
+.qm .qm-modes { background: #eaecf4; padding: 4px; border-radius: 11px; }
+.qm-modes button { font-size: 13px; padding: 7px 13px; }
+.qm-notice, .qm-status { font-size: 13px; margin: 11px 1px; color: var(--muted); overflow-wrap: anywhere; }
+.qm-status b, .qm-warning button { color: var(--accent); }
+.qm-status { margin-top: -10px; }
+.qm-warning button { vertical-align: middle; }
+@media (max-width: 980px) {
+  .qm-heading-side .qm-dates { display: none; }
+}
+@media (max-width: 680px) {
+  .qm-heading-side { margin-top: 6px; }
+  .qm .qm-modes button svg { display: block; }
+  .qm-notice, .qm-status { font-size: 12px; }
+}

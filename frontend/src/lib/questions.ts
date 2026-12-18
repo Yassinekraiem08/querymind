@@ -1,4 +1,4 @@
-/** The public demo uses a finite set of SQL plans. Unsupported questions stay unanswered. */
+/** Guided mode is deterministic. Unsupported questions stay local unless the user chooses Ask AI. */
 export type Question = {
   id: string
   title: string

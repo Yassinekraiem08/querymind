@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { ArrowRight, ArrowUpRight, Boxes, CalendarDays, ChartNoAxesCombined, CircleHelp, Database,
-  FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass } from 'lucide-react'
+  FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass, Sparkles, ListFilter, LoaderCircle } from 'lucide-react'
 import { parseQuestion, questions, type Question } from '@/lib/questions'
+import { examplesAI, generateSql } from '@/lib/ask'
 import { useSql } from '@/lib/store'
 import Results from '@/components/Results'
 import SqlEditor from '@/components/SqlEditor'
@@ -27,11 +28,11 @@ function Guide({ ask }: { ask: (text: string) => void }) {
     <button className="qm-guide" onClick={() => ref.current?.showModal()}><CircleHelp />Question guide</button>
     <dialog ref={ref} aria-label="Question guide">
       <header><h2>Question guide</h2><button aria-label="Close guide" onClick={() => ref.current?.close()}><X /></button></header>
-      <p>Each supported phrase maps to a SQL template. The public demo runs SQLite in this browser without a language model. It starts with completed orders.</p>
+      <p>Guided questions use SQL templates in your browser and default to completed orders. Ask AI uses NVIDIA Nemotron to draft SQL from a question and the store schema. Check the SQL before relying on an answer.</p>
       <p>Try a year from 2022 to 2024, a status (completed, pending or returned), or a top list of up to 50. The data ends in September 2024.</p>
       {['Top 3 products by units sold in 2024', 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022'].map(text =>
         <button className="qm-suggestion" key={text} onClick={() => { ref.current?.close(); ask(text) }}>{text}<ArrowRight size={16} /></button>)}
-      <p>For other questions, choose Edit SQL. Run a single read-only SELECT, with up to 200 rows displayed.</p>
+      <p>To write a query yourself, choose Edit SQL. Run a single read-only SELECT, with up to 200 rows displayed.</p>
     </dialog>
   </>
 }
@@ -39,28 +40,85 @@ function Guide({ ask }: { ask: (text: string) => void }) {
 export default function Index() {
   const [page, setPage] = useState(currentPage)
   const [text, setText] = useState(monthly.prompt)
-  const [hint, setHint] = useState(false)
-  const [request, setRequest] = useState<{ question: Question | null, sql: string, run: number }>({
+  const [mode, setMode] = useState<'guided' | 'ai'>('guided')
+  const [hint, setHint] = useState('')
+  const [generating, setGenerating] = useState(false)
+  const active = useRef<AbortController | null>(null)
+  const ai = mode === 'ai'
+  const [request, setRequest] = useState<{ question: Question | null, sql: string, run: number, aiPrompt?: string }>({
     question: monthly, sql: monthly.sql, run: 0,
   })
   const { question, sql, run } = request
   const { data, error, isFetching, refetch } = useSql(sql, run)
   useEffect(() => {
     const navigate = () => {
+      cancelAI()
       setPage(currentPage())
       window.scrollTo(0, 0)
     }
     window.addEventListener('hashchange', navigate)
-    return () => window.removeEventListener('hashchange', navigate)
+    return () => {
+      window.removeEventListener('hashchange', navigate)
+      active.current?.abort()
+    }
   }, [])
+  function cancelAI() {
+    active.current?.abort()
+    active.current = null
+    setGenerating(false)
+  }
+
   function ask(prompt: string) {
+    cancelAI()
+    setMode('guided')
     const q = parseQuestion(prompt)
     setText(prompt)
-    setHint(!q)
+    setHint(q ? '' : 'This question needs more than a template.')
     if (q) setRequest({ question: q, sql: q.sql, run: run + 1 })
   }
+
+  function switchToAI(prompt: string) {
+    cancelAI()
+    setHint('')
+    setMode('ai')
+    setText(prompt)
+  }
+
+  async function runAI(prompt: string) {
+    cancelAI()
+    const controller = new AbortController()
+    active.current = controller
+    setGenerating(true)
+    setText(prompt)
+    setHint('')
+    const timeout = window.setTimeout(() => controller.abort(), 22_000)
+    try {
+      const generated = await generateSql(prompt, controller.signal)
+      if (active.current !== controller) return
+      setRequest({ question: null, sql: generated, run: run + 1, aiPrompt: prompt })
+    } catch (err) {
+      if (active.current !== controller) return
+      setHint(controller.signal.aborted ? 'AI took too long. Please try again.' :
+        err instanceof Error && err.name !== 'TypeError' ? err.message : 'Connection lost. Try guided mode.')
+    } finally {
+      window.clearTimeout(timeout)
+      if (active.current === controller) {
+        active.current = null
+        setGenerating(false)
+      }
+    }
+  }
+
+  function submit() {
+    if (generating || !text.trim() || isFetching) return
+    if (ai) void runAI(text.trim())
+    else ask(text)
+  }
+
   function custom(statement: string) {
-    setHint(false)
+    cancelAI()
+    setMode('guided')
+    setHint('')
     setText('')
     setRequest({ question: null, sql: statement, run: run + 1 })
     if (page !== 'explore') location.hash = 'explore'
@@ -83,33 +141,53 @@ export default function Index() {
       {page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
         <div className="qm-heading">
           <div><h1>Sales explorer</h1>
-            <p>Ask a guided question or write SQL to explore 5,000 synthetic orders.</p></div>
-          <div className="qm-dates"><CalendarDays size={16} />Jan 2022 – Sep 2024</div>
+            <p>Explore 5,000 synthetic orders with guided questions, AI or your own SQL.</p></div>
+          <div className="qm-heading-side">
+            <div className="qm-dates"><CalendarDays size={16} />Jan 2022 – Sep 2024</div>
+            <div className="qm-tabs qm-modes" role="group" aria-label="Question mode">
+              <button aria-pressed={!ai} onClick={() => { if (ai) ask(monthly.prompt) }}><ListFilter />Guided</button>
+              <button aria-pressed={ai} onClick={() => {
+                if (!ai) switchToAI(text && text !== question?.prompt ? text : examplesAI[0].prompt)
+              }}><Sparkles />Ask AI</button>
+            </div>
+          </div>
         </div>
-        <form className="qm-search" onSubmit={e => { e.preventDefault(); ask(text) }}>
-          <Search aria-hidden size={22} />
-          <textarea rows={1} aria-label="Sales question" placeholder="Try “Monthly revenue for 2023”" autoComplete="off" maxLength={240}
+        <form className="qm-search" onSubmit={e => { e.preventDefault(); submit() }}>
+          {ai ? <Sparkles aria-hidden size={22} /> : <Search aria-hidden size={22} />}
+          <textarea rows={1} aria-label="Sales question" placeholder={ai ? 'Ask a question about the store' : 'Try “Monthly revenue for 2023”'} autoComplete="off" maxLength={240}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                if (text.trim() && !isFetching) ask(text)
+                submit()
               }
             }}
-            value={text} onChange={e => { setText(e.target.value); setHint(false) }} />
-          <button className="qm-primary" type="submit" disabled={!text.trim() || isFetching}><Play size={15} fill="currentColor" />Run query</button>
+            value={text} onChange={e => { cancelAI(); setText(e.target.value); setHint('') }} />
+          {generating ? <button className="qm-primary" type="button" key="cancel" onClick={cancelAI}>
+            <LoaderCircle size={15} className="animate-spin" />Cancel
+          </button> : <button className="qm-primary" key="submit" type="submit" disabled={!text.trim() || isFetching}>
+            <Play size={15} fill="currentColor" />{ai ? 'Generate SQL' : 'Run query'}
+          </button>}
         </form>
-        {hint && <p role="alert" className="qm-warning">That question didn’t match a template. Try “Top 3 products in 2023” or edit the SQL below. The last result is still shown.</p>}
+        {ai && <p className="qm-notice">Your question goes to NVIDIA via Vercel and may be retained. Leave out private data. SQL runs in your browser.</p>}
+        {hint && <p role="alert" className="qm-warning">{hint}{' '}
+          {!ai && <button onClick={() => switchToAI(text)}>Switch to Ask AI <ArrowRight /></button>}
+          {' '}The previous result is unchanged.</p>}
         <div className="qm-options">
-          {examples.map(({ q, icon: Icon }) =>
+          {ai ? examplesAI.map(example =>
+            <button key={example.title} aria-pressed={text === example.prompt} onClick={() => switchToAI(example.prompt)}>
+              <Sparkles />{example.title}
+            </button>) : examples.map(({ q, icon: Icon }) =>
             <button key={q.id} aria-pressed={q.sql === sql} onClick={() => ask(q.prompt)}><Icon />{q.title}</button>)}
           <Guide ask={ask} />
         </div>
+        {generating ? <p className="qm-status" role="status">Writing SQL with NVIDIA Nemotron… Previous result below.</p> :
+          request.aiPrompt && <p className="qm-status" role="status"><b>AI query</b> · {request.aiPrompt}</p>}
         <div className="qm-work">
-          {data ? <Results key={'result-' + run} q={question} data={data} /> :
+          {data ? <Results key={'result-' + run} q={question} data={data} ai={!!request.aiPrompt} /> :
             <section className="qm-card qm-message" role="status">
               {error ? <><h2>Query couldn’t run</h2><p>{error.message}</p><button onClick={() => refetch()}>Try again</button></> : 'Running query…'}
             </section>}
-          <SqlEditor key={'editor-' + run} sql={sql} custom={!question} busy={isFetching} reset={() => ask(monthly.prompt)} onRun={custom} />
+          <SqlEditor key={'editor-' + run} sql={sql} source={request.aiPrompt ? 'ai' : question ? 'guided' : 'custom'} busy={isFetching || generating} reset={() => ask(monthly.prompt)} onRun={custom} />
         </div>
         <a className="qm-banner" href="#experiment">
           <div className="qm-lab"><FlaskConical size={23} /></div>

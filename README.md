@@ -2,7 +2,7 @@
 
 [Open QueryMind](https://querymind-demo.vercel.app/) · [Compare two rankings](https://querymind-demo.vercel.app/#experiment)
 
-Ask a question about a store’s sales, inspect the SQL and check the answer against the underlying rows. The public demo runs SQLite in your browser with [synthetic data](dev.db) covering 5,000 orders from January 2022 through September 2024. No account or API key is needed.
+Ask a question about a store’s sales, inspect the SQL and check the answer against the underlying rows. The public demo runs SQLite in your browser with [synthetic data](dev.db) covering 5,000 orders from January 2022 through September 2024. Visitors do not need an account or API key.
 
 ## What counts as a sale?
 
@@ -11,6 +11,14 @@ Try **Which products sold the most units?** Then ask **Which products appeared o
 Bluetooth Speaker leads both lists with 455 units on 180 lines. Monitor Stand moves from second by lines to fifteenth by units. Only **three products** appear in both top-five lists.
 
 The [experiment](docs/ranking-experiment.md) holds the 2,931 completed orders fixed and switches between `SUM(quantity)` and `COUNT(*)`. To reproduce the rankings and cross-check them in Python, run `python3 scripts/ranking_experiment.py` from the repository root with Python 3.10 or newer. The Python script runs both rankings in SQL. The browser computes both totals in one query and sorts the result twice. Neither uses a model.
+
+## Ask AI
+
+Choose **Ask AI** and try “Which three cities generated the most revenue from completed orders in 2023?” Inspect the generated SQL, then compare the chart with the table. The model writes a query. SQLite computes the answer in the browser.
+
+The [server function](frontend/api/ask.js) authenticates with [Vercel OIDC](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc). It sends the question and a fixed schema description to NVIDIA through Vercel AI Gateway. Prompts may be retained. Keep private information out of questions.
+
+The [handler](frontend/server/gateway.js) only requests `nvidia/nemotron-3.5-lightning-free` after checking that both token prices are zero. Requests stop if the model disappears or prices cannot be confirmed. Each warm function instance allows five questions per IP per minute and 30 total per minute. These limits are local to each instance. Guided mode and the SQL editor still work if AI is unavailable.
 
 ## Guided questions
 
@@ -33,7 +41,7 @@ npm run build
 npm run dev
 ```
 
-Open [localhost:8080](http://localhost:8080/). The guided demo works without the Python server. The SQL editor accepts one read-only SELECT or CTE, displays up to 200 rows and stops queries after five seconds. Put comments after SELECT and use semicolons only at the end.
+Open [localhost:8080](http://localhost:8080/). Vite alone serves the guided demo and SQL editor. Ask AI requires the Vercel function runtime with project OIDC and access to the free model. The automated endpoint tests mock the gateway. The SQL editor accepts one read-only SELECT or CTE, displays up to 200 rows and stops queries after five seconds. Put comments after SELECT and use semicolons only at the end.
 
 ## Optional model-backed API
 
