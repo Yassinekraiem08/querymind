@@ -6,7 +6,7 @@ import { useSql } from '@/lib/store'
 
 const colors = ['#584ae6', '#0d9488', '#d47722', '#b550b8', '#2573cb']
 const periods = extended ? extendedMonths : months
-const repo = 'https://github.com/Yassinekraiem08/nl-to-sql-analytics-system/blob/main/'
+const repo = 'https://github.com/Yassinekraiem08/querymind/blob/main/'
 
 function Comparison({ result, month }: { result: ReturnType<typeof compare>, month: string }) {
   const [showAll, setShowAll] = useState(false)

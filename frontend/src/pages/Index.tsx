@@ -154,7 +154,7 @@ export default function Index() {
         </nav>
         <div className="qm-links">
           <DatasetPicker page={page} />
-          <a href="https://github.com/Yassinekraiem08/nl-to-sql-analytics-system" target="_blank" rel="noreferrer" aria-label="View on GitHub"><Github /><b>GitHub</b><ArrowUpRight /></a>
+          <a href="https://github.com/Yassinekraiem08/querymind" target="_blank" rel="noreferrer" aria-label="View on GitHub"><Github /><b>GitHub</b><ArrowUpRight /></a>
         </div>
       </div>
     </header>

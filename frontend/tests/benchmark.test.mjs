@@ -43,3 +43,22 @@ test('repairs count only if their answers match, failures stay in the denominato
   assert.deepEqual(s.sqlite, { n: 3, p50: 2, p95: 10 })
   assert.equal(summarize([]).retryCall.p50, null)
 })
+
+test('the published results agree with the report and keep injected failures separate', () => {
+  const read = file => JSON.parse(readFileSync(new URL('../benchmark/' + file, import.meta.url)))
+  const original = read('run.json')
+  const control = read('repair-run.json')
+  for (const [run, cases] of [[original, read('cases.json')], [control, read('repairs.json')]]) {
+    assert.equal(run.model, 'nvidia/nemotron-3.5-lightning-free')
+    assert.deepEqual(run.records.map(r => r.id), cases.map(q => q.id))
+  }
+  const s = summarize(original.records)
+  assert.deepEqual([s.total, s.firstCorrect, s.repairs, s.correct], [32, 22, 0, 22])
+  assert.deepEqual(s.gateway, { n: 31, p50: 894, p95: 2152 })
+  assert.deepEqual(s.request, { n: 32, p50: 1080, p95: 2244 })
+  assert.deepEqual(s.sqlite, { n: 31, p50: 9.8, p95: 265.9 })
+  assert.equal(original.records.filter(r => r.http === 429).length, 1)
+  const check = summarize(control.records)
+  assert.equal(check.correct, 5)
+  assert.deepEqual(check.gateway, { n: 5, p50: 484, p95: 612 })
+})

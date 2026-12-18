@@ -21,9 +21,25 @@
 
 For Q04 the model filtered both the refund date and order date. The reference counts all refunds issued in the specified period. The extra filter dropped $3,069.67. For Q15 the model counted distinct orders instead of distinct customers. Both queries compiled. Open **Misses** in the live benchmark and select **Compare returned rows** to inspect the differences.
 
+## Separate controlled repair check
+
+The [repair release](https://github.com/Yassinekraiem08/querymind/tree/65dd160aa503575f52edb36bf26f29db9b6c4d69/frontend) fixed five additional questions and deliberately broken drafts before the check. Each [draft](repairs.json) failed the real validator. The server supplied the original question, schema, rejected draft and diagnostic to the same model using the same correction path. It allowed exactly one model call per draft. It sent no reference SQL.
+
+| Case | Injected error | Result | Model call |
+| --- | --- | --- | ---: |
+| R01 | Unknown refund column | Matched | 612 ms |
+| R02 | Ambiguous ID in a join | Matched | 370 ms |
+| R03 | Duplicate AND | Matched | 356 ms |
+| R04 | Unsupported YEAR function | Matched | 505 ms |
+| R05 | One row per buyer instead of one count | Matched | 484 ms |
+
+All [five corrections](repair-run.json) passed validation and matched the reference rows. The median was 484 ms. These chosen errors are separate from the 32-question run and cannot estimate the proportion of real mistakes that will be fixed. In particular, the wrong date filters in Q04 compiled successfully.
+
+To replay, use `node --experimental-strip-types benchmark/replay.mjs --repairs` after generating the data. For a fresh check, open **View repair check** in the dashboard and select **Run 5 repairs**. Both studies share the normal endpoint limits. Save the two reports separately.
+
 ## Protocol
 
-The [frozen release](https://github.com/Yassinekraiem08/nl-to-sql-analytics-system/tree/a9093d2dd327086f6f9c10365fb558474b645adf/frontend) contains the questions, reference SQL, runtime and scorer used for the first run. A separate authoring agent used the synthetic database without access to the model prompt. A second agent checked the queries and ranking ties. All 32 questions were new to the application evaluation. They have since been published, so future runs are regression checks.
+The [frozen release](https://github.com/Yassinekraiem08/querymind/tree/a9093d2dd327086f6f9c10365fb558474b645adf/frontend) contains the questions, reference SQL, runtime and scorer used for the first run. A separate authoring agent used the synthetic database without access to the model prompt. A second agent checked the queries and ranking ties. All 32 questions were new to the application evaluation. They have since been published, so future runs are regression checks.
 
 Each question was sent once in file order with a fresh model context. The server supplied the applicable schema and existing SQL rules. No reference answers, database rows or past benchmark outputs went to the model. The app used NVIDIA Nemotron 3.5 Lightning Free through Vercel AI Gateway at temperature 0 with a 480-token output limit. The browser paced question starts at least 13 seconds apart. Every question stays in the denominator, including service errors and timeouts.
 

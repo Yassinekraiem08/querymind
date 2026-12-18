@@ -3,6 +3,7 @@ import { CheckCircle2, Download, Play, Square } from 'lucide-react'
 import questions from '../../benchmark/cases.json'
 import repairs from '../../benchmark/repairs.json'
 import published from '../../benchmark/run.json'
+import publishedRepairs from '../../benchmark/repair-run.json'
 import { summarize, type Run, type Case } from '@/lib/benchmark'
 import { model, observe } from '@/lib/runBenchmark'
 import { execute } from '@/lib/store'
@@ -11,7 +12,7 @@ import '../benchmark.css'
 
 const live = import.meta.env.VITE_ENABLE_ASK_AI === 'true'
 const revision = import.meta.env.VITE_VERCEL_GIT_COMMIT_SHA || 'local'
-const repairReport: Run | null = null
+const repairReport = publishedRepairs as Run
 const seconds = (ms: number | null) => ms == null ? '—' : (ms / 1000).toFixed(2) + ' s'
 const label = { match: 'Matched', mismatch: 'Different rows', truncated: 'Over 200 rows', sql_error: 'SQL error',
   no_sql: 'No valid SQL', http_error: 'API error', network_error: 'Network error', timeout: 'Timed out' }
@@ -25,7 +26,7 @@ function save(run: Run) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' }))
   const a = document.createElement('a')
   a.href = url
-  a.download = 'querymind-run.json'
+  a.download = run.records[0]?.id === 'R01' ? 'querymind-repair-run.json' : 'querymind-run.json'
   a.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -136,12 +137,12 @@ function Evaluation({ study, switchStudy }: { study: boolean, switchStudy: () =>
     <div className="qm-bench-cards">
       {(study ? [
         ['Broken drafts', String(cases.length), 'Deliberate SQL mistakes'],
-        ['Valid after repair', metrics.firstAccepted + ' / ' + rows.length, 'Passed the validator'],
-        ['Correct after repair', metrics.correct + ' / ' + rows.length, 'Matched reference rows'],
+        ['Valid after repair', rows.length ? metrics.firstAccepted + ' / ' + rows.length : '—', 'Passed the validator'],
+        ['Correct after repair', rows.length ? metrics.correct + ' / ' + rows.length : '—', 'Matched reference rows'],
         ['Median repair call', seconds(metrics.gateway.p50), 'One call per draft'],
       ] : [
         ['First pass', rows.length ? metrics.firstCorrect + ' / ' + rows.length : '—', 'Correct without a retry'],
-        ['After validation', rows.length ? metrics.correct + ' / ' + rows.length : '—', 'Correct including repairs'],
+        ['Final answers', rows.length ? metrics.correct + ' / ' + rows.length : '—', 'Correct including repairs'],
         ['Successful repairs', metrics.repairs ? metrics.recovered + ' / ' + metrics.repairs : '—', metrics.repairs ? 'Correct after one retry' : 'No retries attempted'],
         ['Median model call', seconds(metrics.gateway.p50), '95th percentile  ' + seconds(metrics.gateway.p95)],
       ]).map(([title, value, detail]) => <section className="qm-card" key={title}><span>{title}</span><strong>{value}</strong><small>{detail}</small></section>)}
@@ -182,7 +183,7 @@ function Evaluation({ study, switchStudy }: { study: boolean, switchStudy: () =>
           <summary>
             <span>{item.id}</span><span>{item.question}</span>
             <small>{item.level}</small>
-            <b data-result={row?.status}>{row ? label[row.status] : running && index === rows.length ? 'Running' : 'Pending'}</b>
+            <b data-result={row?.status}>{row ? row.http === 429 ? 'Rate limited' : label[row.status] : running && index === rows.length ? 'Running' : 'Pending'}</b>
           </summary>
           {row && <p>API {seconds(row.requestMs)} · Model calls {row.attempts.map(a => seconds(a.ms) + ' (' + a.outcome + ')').join(', ') || '—'} · SQLite {row.dbMs == null ? '—' : row.dbMs + ' ms'}</p>}
           {row?.sql && ['match', 'mismatch'].includes(row.status) && <CompareRows sql={row.sql} reference={item.sql} />}

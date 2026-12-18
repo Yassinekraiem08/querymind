@@ -1,0 +1,77 @@
+{
+  "revision": "65dd160aa503575f52edb36bf26f29db9b6c4d69",
+  "model": "nvidia/nemotron-3.5-lightning-free",
+  "startedAt": "2026-12-18T02:26:21.800Z",
+  "records": [
+    {
+      "id": "R01",
+      "http": 200,
+      "attempts": [
+        {
+          "ms": 612,
+          "outcome": "accepted"
+        }
+      ],
+      "sql": "SELECT MAX(refund_amount) FROM returns WHERE refunded_at LIKE '2022-08%';",
+      "status": "match",
+      "requestMs": 883,
+      "dbMs": 2.3
+    },
+    {
+      "id": "R02",
+      "http": 200,
+      "attempts": [
+        {
+          "ms": 370,
+          "outcome": "accepted"
+        }
+      ],
+      "sql": "SELECT s.country, COUNT(p.id) FROM products p JOIN suppliers s ON p.supplier_id = s.id GROUP BY s.country ORDER BY s.country;",
+      "status": "match",
+      "requestMs": 508,
+      "dbMs": 0.7
+    },
+    {
+      "id": "R03",
+      "http": 200,
+      "attempts": [
+        {
+          "ms": 356,
+          "outcome": "accepted"
+        }
+      ],
+      "sql": "SELECT COUNT(*) FROM products WHERE category = 'Beauty' AND price < 25;",
+      "status": "match",
+      "requestMs": 585,
+      "dbMs": 0.3
+    },
+    {
+      "id": "R04",
+      "http": 200,
+      "attempts": [
+        {
+          "ms": 505,
+          "outcome": "accepted"
+        }
+      ],
+      "sql": "SELECT COUNT(*) FROM users WHERE strftime('%Y', signup_date) = '2023';",
+      "status": "match",
+      "requestMs": 630,
+      "dbMs": 9.1
+    },
+    {
+      "id": "R05",
+      "http": 200,
+      "attempts": [
+        {
+          "ms": 484,
+          "outcome": "accepted"
+        }
+      ],
+      "sql": "SELECT COUNT(*) AS customers FROM (SELECT user_id FROM orders WHERE status = 'completed' AND created_at LIKE '2024-%' GROUP BY user_id HAVING COUNT(*) = 2);",
+      "status": "match",
+      "requestMs": 576,
+      "dbMs": 95.7
+    }
+  ]
+}

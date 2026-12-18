@@ -1,86 +1,55 @@
 # QueryMind
 
-[Explore 100,000 orders](https://querymind-demo.vercel.app/) · [Open the smaller demo](https://querymind-demo.vercel.app/?dataset=sample) · [Compare product rankings](https://querymind-demo.vercel.app/?dataset=extended#experiment)
+Ask a sales question, read the generated SQL and check the rows behind the answer. QueryMind runs SQLite in a browser worker over **100,000 synthetic orders** from 2021 through 2025. No account or API key is required to explore the store.
 
-Ask a question about sales, inspect the SQL and check the answer against the rows. Both stores use synthetic data and run SQLite in your browser. Visitors need no account or API key.
+[Open the demo](https://querymind-demo.vercel.app/) · [Explore analytics](https://querymind-demo.vercel.app/#analytics) · [Inspect the benchmark](https://querymind-demo.vercel.app/#benchmark) · [Browse nine tables](https://querymind-demo.vercel.app/#schema)
 
-| Store | Orders | Customers | Products | Order items | Tables | Dates |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [5K](dev.db) | 5,000 | 1,000 | 60 | 15,839 | 4 | Jan 2022–Sep 2024 |
-| [100K](frontend/scripts/build-store.mjs) | 100,000 | 20,000 | 1,000 | 354,216 | 9 | Jan 2021–Dec 2025 |
+[![2025 revenue compared with 2024, order values and daily sales by month and weekday](docs/analytics.png)](https://querymind-demo.vercel.app/#analytics)
 
-The demo opens with 100,000 orders. Only the selected store downloads. The 100K version adds suppliers, warehouses, inventory, promotions and returns in a 6.8 MB compressed download. Try **Ask AI** and ask “Which three return reasons had the largest total refund amounts in 2025?” Check that the SQL uses the refund date, since an order can be returned the next year.
+## Three questions to try
 
-## What counts as a sale?
+- **Did every month grow in 2025?** Revenue from completed orders rose 9.6% for the year, yet December fell 1.1%. In [Analytics](https://querymind-demo.vercel.app/#analytics), select a month or switch between revenue, orders and units.
+- **Which categories were bought together?** Open **Question guide** in [Explore](https://querymind-demo.vercel.app/). Beauty and Clothing shared 2,144 completed orders in 2025. The query counts each pair once per basket.
+- **What makes a best seller?** Counting units and counting order lines produced the same five leaders over five years. The top five differed in [24 of 60 individual months](https://querymind-demo.vercel.app/#experiment).
 
-In the 100K store, counting units sold and counting order lines put the same five products at the top over five years. The top five differed in [24 of the 60 individual months](frontend/tests/ranking.test.mjs). Select December 2025 to see the winner change.
+## How often did the AI get it right?
 
-In the 5K store, try **Which products sold the most units?** Then ask **Which products appeared on the most order lines?**
+On December 17, 2026, NVIDIA Nemotron 3.5 Lightning Free matched the reference rows for **22 of 32 new questions (68.75%)** on the default store. The [questions and scoring rules](https://github.com/Yassinekraiem08/querymind/tree/a9093d2dd327086f6f9c10365fb558474b645adf/frontend) were frozen before the first run.
 
-Bluetooth Speaker leads both lists with 455 units on 180 lines. Monitor Stand moves from second by lines to fifteenth by units. Only **three products** appear in both top-five lists.
+| Measurement | Result |
+| --- | ---: |
+| Easy / medium / hard | 8/10 · 10/14 · 4/8 |
+| Correct before and after automatic repair | 22/32 → 22/32 |
+| Model gateway round trip, median / p95 | 894 ms / 2,152 ms |
+| Browser API request, median / p95 | 1,080 ms / 2,244 ms |
+| Generated SQL execution, median / p95 | 9.8 ms / 265.9 ms |
 
-The [experiment](docs/ranking-experiment.md) holds the 2,931 completed orders fixed and switches between `SUM(quantity)` and `COUNT(*)`. To reproduce the rankings and cross-check them in Python, run `python3 scripts/ranking_experiment.py` from the repository root with Python 3.10 or newer. The Python script runs both rankings in SQL. The browser computes both totals in one query and sorts the result twice. Neither uses a model.
+Eight answers had different rows, one exceeded the row limit and one request was rate-limited. All 31 returned queries passed validation, so none triggered a retry. **Q04** shows why that matters. The model filtered by both purchase date and refund date, undercounting refunds by $3,069.67.
 
-## Optional AI mode
+In a [separate repair check](frontend/benchmark/repairs.json), the model fixed all five deliberately broken drafts in one attempt each. The [corrected queries](frontend/benchmark/repair-run.json) matched all five reference results. This measures recovery from known errors on five examples.
 
-The public demo starts in guided mode. **Ask AI** sends your question and the selected store’s schema to NVIDIA through Vercel AI Gateway when you choose **Generate SQL**. [NVIDIA logs prompts and output at this free endpoint](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free). Leave out private information. The database rows and results stay in the browser.
+[Study design and limitations](frontend/benchmark/README.md) · [All 32 answers and timings](frontend/benchmark/run.json) · [Replay code](frontend/benchmark/replay.mjs)
 
-The [validator](frontend/server/schema.js) prepares the draft against an empty copy of the selected schema. Simple refund and stock questions use a smaller set of tables so the model can’t confuse refund dates with order dates or add unrelated product categories. For a repairable mistake such as an unknown column, the model gets one retry. A valid query can still answer the wrong question. Inspect the joins, dates and aggregation in the SQL panel.
+## How it works
 
-The [server function](frontend/api/ask.js) authenticates with [Vercel OIDC](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc). To enable it on another deployment, verify AI Gateway access, set `VITE_ENABLE_ASK_AI=true` for build and runtime, and redeploy. Leave it unset to disable the controls and endpoint. Keep credentials out of Vite environment variables.
-
-The [handler](frontend/server/gateway.js) only requests `nvidia/nemotron-3.5-lightning-free` after checking that both token prices are zero. Requests stop if the model disappears or prices cannot be confirmed. Each warm function instance allows five questions per IP per minute and 30 total per minute. These limits are local to each instance. Guided mode and the SQL editor still work if AI is unavailable.
-
-## Guided questions
-
-The [TypeScript parser](frontend/src/lib/questions.ts) matches supported phrases to SQL templates. It defaults to completed orders and declines questions it cannot match. Try changing the year, status or number of results.
-
-- **Monthly revenue for 2023**
-- **Top 10 customers by total spend**
-- **How many pending orders in 2023?**
-- **Orders by city in 2024**
+- **Guided** uses [TypeScript templates](frontend/src/lib/questions.ts). The React interface runs queries locally with SQL.js, renders interactive charts and exports CSV.
+- **Ask AI** sends the question and relevant schema to NVIDIA through a [Vercel function](frontend/server/gateway.js). SQLite [checks the draft](frontend/server/schema.js) against an empty schema and allows one correction for a repairable error. Store rows stay in the browser. [NVIDIA logs prompts and output](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free), so keep private information out of questions.
+- The [seeded generator](frontend/scripts/build-store.mjs) creates 20,000 customers, 1,000 products and 354,216 order items. The default store downloads as 6.83 MB compressed. The [5K sample](https://querymind-demo.vercel.app/?dataset=sample) remains available for the [original ranking experiment](docs/ranking-experiment.md).
 
 ## Run locally
 
-Use the latest Node.js 24 release. The [seeded generator](frontend/scripts/build-store.mjs) uses Node’s built-in SQLite library to create the 100K database and its compressed copy locally. It runs automatically before tests, builds and development. Run `npm run data` in `frontend` to regenerate just the data.
+Use a current Node.js 24 release. Tests, development and builds generate the database automatically.
 
 ```bash
 cd frontend
 npm ci
 npm test
+npm run benchmark
+node --experimental-strip-types benchmark/replay.mjs --repairs
 npm run build
 npm run dev
 ```
 
-Open [localhost:8080](http://localhost:8080/). Vite alone serves the guided demo and SQL editor. Ask AI requires the Vercel function runtime with project OIDC and access to the free model. The automated endpoint tests mock the gateway. The SQL editor accepts one read-only SELECT or CTE, displays up to 200 rows and stops queries after five seconds. Put comments after SELECT and use semicolons only at the end.
+Open [localhost:8080](http://localhost:8080/). Both benchmark commands replay saved SQL offline. For live AI, verify Vercel AI Gateway access, use [project OIDC](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc), set `VITE_ENABLE_ASK_AI=true` at build and runtime, then redeploy. The function checks for zero input and output prices before each model call. Never put API keys in Vite variables.
 
-### Check the six examples
-
-From `frontend`, run `node scripts/reference-answers.mjs` after generating the store. The [reference SQL](frontend/scripts/reference-answers.mjs) runs offline. Select each [example](frontend/src/lib/ask.ts) in **Ask AI**, click **Generate SQL** and compare the rows using the table view. Check amounts to the cent, average units to two decimals and counts exactly. Match warehouse totals by name and check the order of ranked lists. Record failed requests separately from wrong answers. These examples helped develop the prompts, so they measure regressions on familiar questions only.
-
-## Optional model-backed API
-
-For open-ended questions, keep Vite running and open a second terminal in the repository root. Use Python 3.12.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-Create a root `.env` file. The [query terminal](frontend/src/components/QueryTerminal.tsx) requests OpenAI. The API also supports Anthropic. Model requests can incur charges and send the provider your question, schema details and a preview of the results.
-
-```dotenv
-LLM_PROVIDER=openai
-OPENAI_API_KEY=your-key-here
-LLM_MODEL=gpt-4o-mini
-DATABASE_URL=sqlite:///./dev.db
-```
-
-Run `python -m uvicorn app.api.main:app --reload --reload-dir app`. Open the [local API terminal](http://localhost:8080/api-mode), [API docs](http://127.0.0.1:8000/docs) or [health check](http://127.0.0.1:8000/health). To use a different API host, set `VITE_API_URL` before starting Vite.
-
-The [streaming route](app/api/routes/stream.py) checks the cache, builds a prompt from schema relationships and similar questions, then validates the generated SQL. On execution errors the model gets up to two retries. [Reference queries](demo_questions.md) help check the resulting rows.
-
-Run `python -m pytest tests/ -q` in the virtual environment. The [evaluation guide](BENCHMARK.md) explains the 21-question benchmark and why rankings need a separate check.
-
-[MIT license](LICENSE)
+[Optional local FastAPI service](docs/local-api.md) · [MIT license](LICENSE)
