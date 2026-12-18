@@ -15,7 +15,7 @@
 .qm :is(button, a, summary, select) { cursor: pointer; transition: color .15s, background-color .15s, border-color .15s; }
 .qm button:disabled { cursor: default; opacity: .6; }
 .qm :focus-visible { outline: 3px solid #8c84fc; outline-offset: 2px; }
-.qm :where(button, a, .qm-links, .qm-links span, nav, .qm-dates, .qm-actions, .qm-tabs, h2, footer span, .qm-month, .qm-peak span, .qm-banner>span) {
+.qm :where(button, a, .qm-links, nav, .qm-dates, .qm-actions, .qm-tabs, h2, footer span, .qm-month, .qm-peak span, .qm-banner>span) {
   display: inline-flex; align-items: center; gap: 7px;
 }
 .qm :is(button, a) { font-weight: 550; }
@@ -29,8 +29,6 @@
 .qm nav a[aria-current] { color: var(--accent); border-color: var(--accent); }
 .qm :is(nav a, .qm-links a, .qm-guide, .qm-icon):hover { color: var(--accent); }
 .qm .qm-links { gap: 23px; margin-left: auto; font-size: 13px; }
-.qm-links span { color: var(--muted); padding-right: 23px; border-right: 1px solid var(--stroke); }
-.qm-links i { width: 7px; height: 7px; background: #15a47e; border-radius: 50%; box-shadow: 0 0 0 3px #e4f9f1; margin-right: 3px; }
 .qm-links svg:last-child { width: 14px; color: var(--muted); }
 .qm main { padding: 38px 0 48px; }
 .qm-heading, .qm-card header, .qm-card footer, .qm-summary, .qm-ranklist h3, .qm-stat, .qm dialog header {
@@ -263,4 +261,34 @@
   .qm-heading-side { margin-top: 6px; }
   .qm .qm-modes button svg { display: block; }
   .qm-notice, .qm-status { font-size: 12px; }
+}
+
+/* Keep both stores one click away, including in the schema and experiment. */
+.qm .qm-picker { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--stroke); border-radius: 10px; background: var(--wash); }
+.qm-picker a { font-size: 12px; white-space: nowrap; padding: 5px 10px; color: var(--muted); border-radius: 7px; }
+.qm-picker a[aria-current] { color: var(--accent); background: white; box-shadow: 0 1px 4px #211b4a20; }
+.qm-links b { font-weight: 550; }
+.qm .qm-links { gap: 17px; }
+@media(max-width: 980px) {
+  .qm-nav .qm-width { gap: 28px; }
+  .qm nav { gap: 16px; }
+}
+@media(max-width: 860px) {
+  .qm .qm-links { gap: 10px; }
+  .qm-links a b, .qm-links a svg:last-child { display: none; }
+  .qm-nav .qm-width { gap: 16px; }
+  .qm .qm-picker a { font-size: 11px; padding: 5px 7px; }
+  .qm nav { gap: 12px; }
+}
+@media(min-width: 681px) and (max-width: 755px) {
+  .qm nav svg { display: none; }
+}
+@media(max-width: 680px) {
+  .qm-nav .qm-width { gap: 0; }
+  .qm .qm-links { gap: 8px; }
+}
+@media(max-width: 385px) {
+  .qm .qm-logo { font-size: 17px; gap: 6px; }
+  .qm .qm-logo img { width: 25px; }
+  .qm .qm-picker a { font-size: 10px; padding: 5px; }
 }

@@ -16,6 +16,10 @@ const products = 'JOIN products p ON p.id = oi.product_id'
 const users = 'JOIN users u ON u.id = o.user_id'
 const sales = 'ROUND(SUM(oi.quantity * oi.unit_price), 2)'
 
+type Dataset = 'sample' | 'extended'
+type Status = 'completed' | 'pending' | 'returned'
+const statuses: Status[] = ['completed', 'pending', 'returned']
+
 type Plan = Omit<Question, 'sql'> & {
   pattern: RegExp
   select: string
@@ -23,6 +27,7 @@ type Plan = Omit<Question, 'sql'> & {
   group?: string
   order?: string
   limit?: number
+  requiredStatus?: Status
 }
 
 const plans: Plan[] = [
@@ -98,12 +103,47 @@ const plans: Plan[] = [
   },
 ]
 
-type Status = 'completed' | 'pending' | 'returned'
-const statuses: Status[] = ['completed', 'pending', 'returned']
+const extendedOnly: Plan[] = [
+  {
+    id: 'suppliers', title: 'Supplier revenue', prompt: 'How much revenue did each supplier generate?',
+    pattern: /^(?:(?:total )?(?:revenue|sales) (?:by|per) supplier|(?:top )?suppliers?(?: by (?:revenue|sales))?|supplier (?:revenue|sales)|how much revenue did each supplier generate|which suppliers generated the most revenue)$/,
+    description: 'Attribute each line to the supplier of the product sold.',
+    label: 'Supplier', metric: 'Revenue', chart: 'bar', format: 'currency',
+    select: 's.name AS supplier, ' + sales + ' AS revenue',
+    joins: [items, products, 'JOIN suppliers s ON s.id = p.supplier_id'],
+    group: 's.id, s.name', order: 'revenue DESC, s.name ASC, s.id ASC',
+  },
+  {
+    id: 'returns', title: 'Return reasons', prompt: 'What were the most common return reasons?',
+    pattern: /^(?:(?:most common |top )?return reasons|returns by reason|reasons for returns|why did customers return orders)$/,
+    description: 'Count returned orders by reason using the original order date.',
+    label: 'Reason', metric: 'Returns', chart: 'bar', format: 'integer',
+    select: 'r.reason, COUNT(DISTINCT o.id) AS returns_count',
+    joins: ['JOIN returns r ON r.order_id = o.id'], requiredStatus: 'returned',
+    group: 'r.reason', order: 'returns_count DESC, r.reason ASC',
+  },
+  {
+    id: 'warehouses', title: 'Warehouse sales', prompt: 'Which warehouses generated the most revenue?',
+    pattern: /^(?:(?:total )?(?:revenue|sales) (?:by|per) warehouse|(?:top )?warehouses?(?: by (?:revenue|sales))?|warehouse (?:revenue|sales)|which warehouses generated the most revenue)$/,
+    description: 'Group checkout totals by the warehouse assigned to each order.',
+    label: 'Warehouse', metric: 'Revenue', chart: 'bar', format: 'currency',
+    select: 'w.name AS warehouse, ' + sales + ' AS revenue',
+    joins: [items, 'JOIN warehouses w ON w.id = o.warehouse_id'],
+    group: 'w.id, w.name', order: 'revenue DESC, w.name ASC, w.id ASC',
+  },
+  {
+    id: 'segments', title: 'Segment revenue', prompt: 'How much revenue came from each customer segment?',
+    pattern: /^(?:(?:total )?(?:revenue|sales) (?:by|per) (?:customer )?segment|(?:top )?(?:customer )?segments?(?: by (?:revenue|sales))?|(?:customer )?segment (?:revenue|sales)|how much revenue came from each customer segment)$/,
+    description: 'Sum checkout totals by the segment on the customer account.',
+    label: 'Customer segment', metric: 'Revenue', chart: 'bar', format: 'currency',
+    select: 'u.segment, ' + sales + ' AS revenue',
+    joins: [items, users], group: 'u.segment', order: 'revenue DESC, u.segment ASC',
+  },
+]
 
-function compile(plan: Plan, prompt: string, status: Status, year?: number, n?: number): Question {
+function compile(plan: Plan, prompt: string, dataset: Dataset, status: Status, year?: number, n?: number): Question {
   const { id, label, title, format, chart } = plan
-  const scope = year === 2024 ? ' from January through September 2024' : year ? ' in ' + year : ''
+  const scope = dataset === 'sample' && year === 2024 ? ' from January through September 2024' : year ? ' in ' + year : ''
   const limit = n ?? plan.limit
   const metric = status !== 'completed' && format === 'currency'
     ? (id === 'average' ? 'Average order value' : 'Order value')
@@ -119,32 +159,38 @@ function compile(plan: Plan, prompt: string, status: Status, year?: number, n?: 
     limit && 'LIMIT ' + limit,
   ].filter(Boolean).join('\n') + ';'
   const description = 'Only ' + status + ' orders' + scope + '. ' + plan.description
-  const displayTitle = status !== 'completed' ? title.replace('revenue', 'order value') : title
+  const displayTitle = status !== 'completed' ? title.replace(/revenue|sales/, 'order value') : title
   return { id, title: displayTitle, prompt, sql, description, format, chart, label, metric }
 }
 
-export const questions: Question[] = plans.slice(0, 6).map(plan => compile(plan, plan.prompt, 'completed'))
+export const questions: Question[] = plans.slice(0, 6).map(plan => compile(plan, plan.prompt, 'sample', 'completed'))
+export const extendedQuestions: Question[] = [plans[1], plans[0], ...extendedOnly]
+  .map(plan => compile(plan, plan.prompt, 'extended', plan.requiredStatus ?? 'completed'))
 
 /** Compile only known phrases. SQL receives fixed columns, enum values and bounded integers. */
-export function parseQuestion(text: string): Question | null {
+export function parseQuestion(text: string, dataset: Dataset = 'sample'): Question | null {
   if (!text.trim() || text.length > 240) return null
   let phrase = text.toLowerCase().trim().replace(/[?.!]+$/, '').replace(/\s+/g, ' ')
     .replace(/^(?:please )?(?:show(?: me)?|give me|list|what (?:is|are|was|were)) (?:the )?/, '')
     .replace(/best-selling/g, 'best selling')
-  const yearMatch = phrase.match(/\b(?:(?:in|for|during) )?(202[234])\b/)
+  const yearMatch = phrase.match(/\b(?:(?:in|for|during) )?(202[1-5])\b/)
+  const year = yearMatch ? Number(yearMatch[1]) : undefined
+  if (dataset === 'sample' && (year === 2021 || year === 2025)) return null
   if (yearMatch) phrase = phrase.replace(yearMatch[0], '').trim()
   const words = phrase.split(' ')
   const filters = statuses.filter(s => words.includes(s))
   if (filters.length > 1) return null
-  const status = filters[0] ?? 'completed'
+  const status = filters[0]
   phrase = phrase.replace(/\b(?:for|from|on|in) (?:completed|pending|returned) orders\b/, '')
-  if (phrase.split(' ').includes(status)) phrase = phrase.replace(new RegExp('\\b' + status + '\\b'), '')
+  if (status && phrase.split(' ').includes(status)) phrase = phrase.replace(new RegExp('\\b' + status + '\\b'), '')
   phrase = phrase.trim().replace(/\s+/g, ' ')
   const top = phrase.match(/^top (\d{1,2}) /)
   const limit = top ? Number(top[1]) : undefined
   if (limit !== undefined && (limit < 1 || limit > 50)) return null
   if (top) phrase = phrase.slice(top[0].length)
-  const plan = plans.find(p => p.title.toLowerCase() === phrase || p.pattern.test(phrase))
+  const candidates = dataset === 'extended' ? [...plans, ...extendedOnly] : plans
+  const plan = candidates.find(p => p.title.toLowerCase() === phrase || p.pattern.test(phrase))
   if (!plan || (top && plan.chart !== 'bar')) return null
-  return compile(plan, text.trim(), status, yearMatch ? Number(yearMatch[1]) : undefined, limit)
+  if (plan.requiredStatus && status && status !== plan.requiredStatus) return null
+  return compile(plan, text.trim(), dataset, plan.requiredStatus ?? status ?? 'completed', year, limit)
 }

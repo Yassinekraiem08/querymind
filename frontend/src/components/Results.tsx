@@ -44,7 +44,7 @@ function Revenue({ rows, q }: { rows: Cell[][], q: Question }) {
           </defs>
           <CartesianGrid vertical={false} stroke="#e4e6ef" strokeDasharray="3 4" />
           <XAxis dataKey="name" tickLine={false} axisLine={false} tickMargin={10} minTickGap={28} interval="preserveStartEnd" />
-          <YAxis domain={['auto', 'auto']} width={48} axisLine={false} tickLine={false} tickFormatter={v => '$' + +(v / 1000).toFixed(1) + 'k'} />
+          <YAxis domain={['auto', 'auto']} width={peak.value >= 100000 ? 52 : 48} axisLine={false} tickLine={false} tickFormatter={v => '$' + +(v / 1000).toFixed(1) + 'k'} />
           <Tooltip cursor={{ stroke: '#8a82ff', strokeDasharray: '4 4' }} formatter={v => [money.format(Number(v)), q.metric]}
             contentStyle={{ borderRadius: 10, border: '1px solid #e2e4ee', fontSize: 13, color: '#161930' }} />
           <Area dataKey="value" type="monotone" stroke="#5949f5" fill="url(#qm-area)" strokeWidth={2.6}

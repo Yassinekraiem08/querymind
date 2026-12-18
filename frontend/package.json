@@ -8,7 +8,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "data": "node scripts/build-store.mjs",
+    "predev": "npm run data",
+    "pretest": "npm run data",
+    "prebuild": "npm run data"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

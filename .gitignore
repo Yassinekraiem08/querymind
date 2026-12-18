@@ -35,6 +35,7 @@ htmlcov/
 *.sqlite3
 !dev.db
 !frontend/public/store.db
+frontend/public/extended.db.*
 
 # Frontend build + dependencies
 frontend/node_modules/

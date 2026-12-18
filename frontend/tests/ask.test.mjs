@@ -164,3 +164,48 @@ test('the deployed endpoint is off without explicit activation', async () => {
     if (old !== undefined) process.env.VITE_ENABLE_ASK_AI = old
   }
 })
+
+test('the approved store controls the schema, including refunds, and arbitrary dataset names fail', async () => {
+  const statement = 'SELECT reason, SUM(refund_amount) AS refunds FROM returns GROUP BY reason;'
+  const { handle, calls } = fixture({ content: JSON.stringify({ sql: statement }) })
+  const run = dataset => handle(request({ body: JSON.stringify({ dataset, question: 'Total refunds by reason?' }) }))
+  assert.equal((await run('other')).status, 400)
+  assert.equal((await run('extended')).status, 200)
+  const sent = await calls[1].json()
+  assert.match(sent.messages[0].content, /CREATE TABLE returns/)
+  assert.equal((await handle(request())).status, 422)
+  assert.doesNotMatch((await calls[3].json()).messages[0].content, /CREATE TABLE returns/)
+})
+
+test('a nonexistent column gets one repair using the same model, schema and price check', async () => {
+  const drafts = ['SELECT o.quantity FROM orders o', 'SELECT SUM(i.quantity) FROM order_items i']
+  const prompts = []
+  let checks = 0
+  const handle = createHandler({
+    getToken: async () => token,
+    fetchImpl: async (url, options) => {
+      if (url.endsWith('/models')) {
+        checks++
+        return Response.json({ data: catalog })
+      }
+      const body = JSON.parse(options.body)
+      assert.equal(body.model, model)
+      prompts.push(body.messages)
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ sql: drafts.shift() }) } }] })
+    },
+  })
+  const result = await handle(request())
+  assert.deepEqual(await result.json(), { sql: 'SELECT SUM(i.quantity) FROM order_items i;', model, repaired: true })
+  assert.equal(prompts.length, 2)
+  assert.equal(checks, 2)
+  assert.deepEqual(prompts[0], prompts[1].slice(0, 2))
+  assert.match(prompts[1].at(-1).content, /no such column: o.quantity/)
+})
+
+test('a second bad draft stops, while unsafe SQL gets no additional attempt', async () => {
+  for (const [statement, expectedCalls] of [['SELECT o.quantity FROM orders o', 4], ['SELECT * FROM sqlite_schema', 2]]) {
+    const { handle, calls } = fixture({ content: JSON.stringify({ sql: statement }) })
+    assert.equal((await handle(request())).status, 422)
+    assert.equal(calls.length, expectedCalls)
+  }
+})

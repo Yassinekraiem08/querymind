@@ -1,3 +1,4 @@
+import { extended } from './dataset'
 import { useQuery } from '@tanstack/react-query'
 import type { Result } from './query'
 
@@ -25,7 +26,7 @@ function deadline() {
   return window.setTimeout(() => reset('Query stopped after 5 seconds. Try a smaller query.'), 5000)
 }
 
-function execute(sql: string): Promise<Result> {
+function execute(sql: string, limit: 200 | 1000): Promise<Result> {
   return new Promise((resolve, reject) => {
     if (!worker) {
       worker = new Worker(new URL('./sqlite.worker.ts', import.meta.url), { type: 'module' })
@@ -49,16 +50,16 @@ function execute(sql: string): Promise<Result> {
       }
     }
     const id = ++nextId
-    const timer = ready ? deadline() : window.setTimeout(() => reset('Database download timed out. Retry to reconnect.'), 30000)
+    const timer = ready ? deadline() : window.setTimeout(() => reset('Database download timed out. Retry to reconnect.'), 60000)
     pending.set(id, { resolve, reject, timer })
-    worker.postMessage({ sql, id })
+    worker.postMessage({ sql, id, limit, extended })
   })
 }
 
-export function useSql(sql: string, run = 0) {
+export function useSql(sql: string, run = 0, limit: 200 | 1000 = 200) {
   return useQuery({
-    queryKey: ['sqlite', sql, run],
-    queryFn: () => execute(sql),
+    queryKey: ['sqlite', extended, sql, run, limit],
+    queryFn: () => execute(sql, limit),
     networkMode: 'always',
     retry: false,
     refetchOnWindowFocus: false,

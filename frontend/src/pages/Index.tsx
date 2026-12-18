@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { ArrowRight, ArrowUpRight, Boxes, CalendarDays, ChartNoAxesCombined, CircleHelp, Database,
-  FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass, Sparkles, ListFilter, LoaderCircle } from 'lucide-react'
-import { parseQuestion, questions, type Question } from '@/lib/questions'
+  Factory, Warehouse, Undo2, FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass, Sparkles, ListFilter, LoaderCircle } from 'lucide-react'
+import { dataset, extended } from '@/lib/dataset'
+import { parseQuestion, questions, extendedQuestions, type Question } from '@/lib/questions'
 import { examplesAI, generateSql } from '@/lib/ask'
 import { useSql } from '@/lib/store'
 import Results from '@/components/Results'
@@ -18,11 +19,20 @@ const tabs = [
   { id: 'schema', title: 'Schema', icon: Database },
 ]
 const [units, monthly, categories, customers, cities, lines] = questions
-const examples = [
+const expandedIcons = [ChartNoAxesCombined, Boxes, Factory, Undo2, Warehouse, Users]
+const examples = extended ? extendedQuestions.map((q, i) => ({ q, icon: expandedIcons[i] })) : [
   { q: monthly, icon: ChartNoAxesCombined }, { q: units, icon: Boxes },
   { q: categories, icon: LayoutGrid }, { q: customers, icon: Users },
   { q: cities, icon: MapPin }, { q: lines, icon: FileText },
 ]
+function DatasetPicker({ page }: { page: string }) {
+  const hash = page === 'explore' ? '' : '#' + page
+  return <div className="qm-picker" role="group" aria-label="Store size">
+    <a href={'/' + hash} aria-current={!extended ? 'true' : undefined} title="5,000 orders · 4 tables">5K orders</a>
+    <a href={'/?dataset=extended' + hash} aria-current={extended ? 'true' : undefined} title="100,000 orders · 9 tables · 6.8 MB">100K orders</a>
+  </div>
+}
+
 const currentPage = () => tabs.find(tab => '#' + tab.id === location.hash)?.id ?? 'explore'
 
 function Guide({ ask }: { ask: (text: string) => void }) {
@@ -33,8 +43,8 @@ function Guide({ ask }: { ask: (text: string) => void }) {
       <header><h2>Question guide</h2><button aria-label="Close guide" onClick={() => ref.current?.close()}><X /></button></header>
       <p>Guided questions use SQL templates in your browser and default to completed orders.</p>
       {aiEnabled && <p>Ask AI uses NVIDIA Nemotron to draft SQL from a question and the store schema. Check the SQL before relying on an answer.</p>}
-      <p>Try a year from 2022 to 2024, a status (completed, pending or returned), or a top list of up to 50. The data ends in September 2024.</p>
-      {['Top 3 products by units sold in 2024', 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022'].map(text =>
+      <p>Try a year from {extended ? '2021 to 2025' : '2022 to 2024'}, a status (completed, pending or returned), or a top list of up to 50. {extended ? 'Promotional discounts are included in the checkout price.' : 'The data ends in September 2024.'}</p>
+      {['Top 3 products by units sold in 2024', extended ? 'Return reasons in 2025' : 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022'].map(text =>
         <button className="qm-suggestion" key={text} onClick={() => { ref.current?.close(); ask(text) }}>{text}<ArrowRight size={16} /></button>)}
       <p>To write a query yourself, choose Edit SQL. Run a single read-only SELECT, with up to 200 rows displayed.</p>
     </dialog>
@@ -49,7 +59,7 @@ export default function Index() {
   const [generating, setGenerating] = useState(false)
   const active = useRef<AbortController | null>(null)
   const ai = mode === 'ai'
-  const [request, setRequest] = useState<{ question: Question | null, sql: string, run: number, aiPrompt?: string }>({
+  const [request, setRequest] = useState<{ question: Question | null, sql: string, run: number, aiPrompt?: string, repaired?: boolean }>({
     question: monthly, sql: monthly.sql, run: 0,
   })
   const { question, sql, run } = request
@@ -75,7 +85,7 @@ export default function Index() {
   function ask(prompt: string) {
     cancelAI()
     setMode('guided')
-    const q = parseQuestion(prompt)
+    const q = parseQuestion(prompt, dataset)
     setText(prompt)
     setHint(q ? '' : aiEnabled ? 'This question needs more than a template.' :
       'Try a guided question like “Top 3 products in 2023” or edit the SQL below.')
@@ -100,7 +110,7 @@ export default function Index() {
     try {
       const generated = await generateSql(prompt, controller.signal)
       if (active.current !== controller) return
-      setRequest({ question: null, sql: generated, run: run + 1, aiPrompt: prompt })
+      setRequest({ question: null, sql: generated.sql, repaired: generated.repaired, run: run + 1, aiPrompt: prompt })
     } catch (err) {
       if (active.current !== controller) return
       setHint(controller.signal.aborted ? 'AI took too long. Please try again.' :
@@ -137,8 +147,8 @@ export default function Index() {
             <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined}><Icon />{title}</a>)}
         </nav>
         <div className="qm-links">
-          <span><i />Browser SQLite</span>
-          <a href="https://github.com/Yassinekraiem08/nl-to-sql-analytics-system" target="_blank" rel="noreferrer" aria-label="View on GitHub"><Github />GitHub<ArrowUpRight /></a>
+          <DatasetPicker page={page} />
+          <a href="https://github.com/Yassinekraiem08/nl-to-sql-analytics-system" target="_blank" rel="noreferrer" aria-label="View on GitHub"><Github /><b>GitHub</b><ArrowUpRight /></a>
         </div>
       </div>
     </header>
@@ -146,9 +156,9 @@ export default function Index() {
       {page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
         <div className="qm-heading">
           <div><h1>Sales explorer</h1>
-            <p>Explore 5,000 synthetic orders with {aiEnabled ? 'guided questions, AI or your own SQL' : 'guided questions or your own SQL'}.</p></div>
+            <p>{extended ? '100,000 synthetic orders · 20,000 customers · 1,000 products · 9 tables' : 'Explore 5,000 synthetic orders or switch to the five-year store.'}</p></div>
           <div className="qm-heading-side">
-            <div className="qm-dates"><CalendarDays size={16} />Jan 2022 – Sep 2024</div>
+            <div className="qm-dates"><CalendarDays size={16} />{extended ? 'Jan 2021 – Dec 2025' : 'Jan 2022 – Sep 2024'}</div>
             {aiEnabled && <div className="qm-tabs qm-modes" role="group" aria-label="Question mode">
               <button aria-pressed={!ai} onClick={() => { if (ai) ask(monthly.prompt) }}><ListFilter />Guided</button>
               <button aria-pressed={ai} onClick={() => {
@@ -173,7 +183,7 @@ export default function Index() {
             <Play size={15} fill="currentColor" />{ai ? 'Generate SQL' : 'Run query'}
           </button>}
         </form>
-        {ai && <p className="qm-notice">Your question goes to NVIDIA via Vercel and may be retained. Leave out private data. SQL runs in your browser.</p>}
+        {ai && <p className="qm-notice">NVIDIA logs the question and generated SQL for this free demo. Leave out private information. Your results stay in your browser.</p>}
         {hint && <p role="alert" className="qm-warning">{hint}{' '}
           {aiEnabled && !ai && <button onClick={() => switchToAI(text)}>Switch to Ask AI <ArrowRight /></button>}
           {' '}The previous result is unchanged.</p>}
@@ -186,18 +196,18 @@ export default function Index() {
           <Guide ask={ask} />
         </div>
         {generating ? <p className="qm-status" role="status">Writing SQL with NVIDIA Nemotron… Previous result below.</p> :
-          request.aiPrompt && <p className="qm-status" role="status"><b>AI query</b> · {request.aiPrompt}</p>}
+          request.aiPrompt && <p className="qm-status" role="status"><b>AI query{request.repaired ? ' · corrected once' : ''}</b> · {request.aiPrompt}</p>}
         <div className="qm-work">
           {data ? <Results key={'result-' + run} q={question} data={data} ai={!!request.aiPrompt} /> :
             <section className="qm-card qm-message" role="status">
-              {error ? <><h2>Query couldn’t run</h2><p>{error.message}</p><button onClick={() => refetch()}>Try again</button></> : 'Running query…'}
+              {error ? <><h2>Query couldn’t run</h2><p>{error.message}</p><button onClick={() => refetch()}>Try again</button></> : (extended && run === 0 ? 'Opening the 100,000-order store (6.8 MB)…' : 'Running query…')}
             </section>}
           <SqlEditor key={'editor-' + run} sql={sql} source={request.aiPrompt ? 'ai' : question ? 'guided' : 'custom'} busy={isFetching || generating} reset={() => ask(monthly.prompt)} onRun={custom} />
         </div>
         <a className="qm-banner" href="#experiment">
           <div className="qm-lab"><FlaskConical size={23} /></div>
           <div><h2>What makes a best seller?</h2>
-            <p>Only three products make the top five by both order lines and units sold.</p></div>
+            <p>{extended ? 'The top five match over five years, but differ in 24 of the 60 months.' : 'Only three products make the top five by both order lines and units sold.'}</p></div>
           <svg aria-hidden="true" viewBox="0 0 116 54">
             {[['#5748ec', 9, 9], ['#16a18b', 27, 45], ['#a28cf5', 45, 27]].map(([color, a, b]) =>
               <g key={color} stroke={String(color)} strokeWidth="2.5" fill="white">
