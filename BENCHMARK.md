@@ -1,6 +1,6 @@
-# QueryMind evaluation protocol
+# Local Python API evaluation
 
-**Status** · No measured accuracy or latency results are published here. The evaluation script makes model API calls that may incur charges.
+For the public demo, see the [32-question benchmark](frontend/benchmark/README.md). This separate guide covers the Python API on the smaller store and Spider. These commands can incur model charges.
 
 The [evaluator](app/core/evaluator.py) runs the reference and generated SQL on the same database and compares sets of rows. Two queries can match on one database even if they differ elsewhere. This check ignores row order and duplicate counts, which matters for ranking and aggregation questions.
 

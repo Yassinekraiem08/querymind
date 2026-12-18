@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "data": "node scripts/build-store.mjs",
+    "benchmark": "npm run data && node --experimental-strip-types benchmark/replay.mjs",
     "predev": "npm run data",
     "pretest": "npm run data",
     "prebuild": "npm run data"

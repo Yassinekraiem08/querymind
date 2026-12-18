@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
-import { ArrowRight, ArrowUpRight, Boxes, CalendarDays, ChartNoAxesCombined, CircleHelp, Database,
+import { ArrowRight, ArrowUpRight, Boxes, CalendarDays, ChartNoAxesCombined, ChartColumn, CircleHelp, Database,
   Factory, Warehouse, Undo2, FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass, Sparkles, ListFilter, LoaderCircle, ClipboardCheck } from 'lucide-react'
 import { dataset, extended } from '@/lib/dataset'
 import { parseQuestion, questions, extendedQuestions, type Question } from '@/lib/questions'
@@ -14,8 +14,10 @@ import Experiment from '@/components/Experiment'
 const aiEnabled = import.meta.env.VITE_ENABLE_ASK_AI === 'true'
 
 const Benchmark = lazy(() => import('@/components/Benchmark'))
+const Analytics = lazy(() => import('@/components/Analytics'))
 const tabs = [
   { id: 'explore', title: 'Explore', icon: Compass },
+  { id: 'analytics', title: 'Analytics', icon: ChartColumn },
   { id: 'experiment', title: 'Experiment', icon: FlaskConical },
   { id: 'schema', title: 'Schema', icon: Database },
   ...(extended ? [{ id: 'benchmark', title: 'Benchmark', icon: ClipboardCheck }] : []),
@@ -46,7 +48,9 @@ function Guide({ ask }: { ask: (text: string) => void }) {
       <p>Guided questions use SQL templates in your browser and default to completed orders.</p>
       {aiEnabled && <p>Ask AI uses NVIDIA Nemotron to draft SQL from a question and the store schema. Check the SQL before relying on an answer.</p>}
       <p>Try a year from {extended ? '2021 to 2025' : '2022 to 2024'}, a status (completed, pending or returned), or a top list of up to 50. {extended ? 'Promotional discounts are included in the checkout price.' : 'The data ends in September 2024.'}</p>
-      {['Top 3 products by units sold in 2024', extended ? 'Return reasons in 2025' : 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022'].map(text =>
+      {['Top 3 products by units sold in 2024', extended ? 'Return reasons in 2025' : 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022',
+        'Which category pairs occur together most often in ' + (extended ? '2025?' : '2023?'),
+        'How many orders were first vs repeat purchases in ' + (extended ? '2025?' : '2023?')].map(text =>
         <button className="qm-suggestion" key={text} onClick={() => { ref.current?.close(); ask(text) }}>{text}<ArrowRight size={16} /></button>)}
       <p>To write a query yourself, choose Edit SQL. Run a single read-only SELECT, with up to 200 rows displayed.</p>
     </dialog>
@@ -155,7 +159,8 @@ export default function Index() {
       </div>
     </header>
     <main className="qm-width">
-      {page === 'benchmark' ? <Suspense fallback={<p role="status">Loading benchmark…</p>}><Benchmark /></Suspense> :
+      {page === 'analytics' ? <Suspense fallback={<p role="status">Loading analytics…</p>}><Analytics /></Suspense> :
+       page === 'benchmark' ? <Suspense fallback={<p role="status">Loading benchmark…</p>}><Benchmark /></Suspense> :
        page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
         <div className="qm-heading">
           <div><h1>Sales explorer</h1>

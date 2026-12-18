@@ -141,9 +141,62 @@ const extendedOnly: Plan[] = [
   },
 ]
 
+function orderScope(dataset: Dataset, status: Status, year?: number) {
+  const scope = dataset === 'sample' && year === 2024 ? ' from January through September 2024' : year ? ' in ' + year : ''
+  return 'Only ' + status + ' orders' + scope + '. '
+}
+
+function yearRange(year: number) {
+  return "o.created_at >= '" + year + "-01-01' AND o.created_at < '" + (year + 1) + "-01-01'"
+}
+
+function categoryPairs(prompt: string, dataset: Dataset, year?: number, limit = 5): Question {
+  const sql = `WITH basket AS (
+  SELECT DISTINCT o.id, p.category
+  FROM orders o
+  ${items}
+  ${products}
+  WHERE o.status = 'completed'${year ? '\n    AND ' + yearRange(year) : ''}
+)
+SELECT a.category || ' + ' || b.category AS category_pair,
+       COUNT(*) AS orders
+FROM basket a
+JOIN basket b ON a.id = b.id AND a.category < b.category
+GROUP BY a.category, b.category
+ORDER BY orders DESC, category_pair
+LIMIT ${limit};`
+  return {
+    id: 'pairs', title: 'Category pairs', prompt, sql, label: 'Category pair',
+    description: orderScope(dataset, 'completed', year) + 'Each order counts once per distinct category pair.',
+    metric: 'Orders', chart: 'bar', format: 'integer',
+  }
+}
+
+function purchaseHistory(prompt: string, dataset: Dataset, year?: number): Question {
+  // Apply the date filter outside the window so earlier purchases still count.
+  const sql = `WITH history AS (
+  SELECT created_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY user_id ORDER BY created_at, id
+    ) AS purchase_number
+  FROM orders
+  WHERE status = 'completed'
+)
+SELECT CASE WHEN purchase_number = 1 THEN 'First purchase'
+            ELSE 'Repeat purchase' END AS purchase,
+       COUNT(*) AS orders
+FROM history o${year ? '\nWHERE ' + yearRange(year) : ''}
+GROUP BY purchase
+ORDER BY purchase;`
+  return {
+    id: 'purchase-history', title: 'First vs repeat orders', prompt, sql, label: 'Purchase',
+    description: orderScope(dataset, 'completed', year) + 'First means the customer’s earliest completed order in this store, including earlier years.',
+    metric: 'Orders', chart: 'bar', format: 'integer',
+  }
+}
+
 function compile(plan: Plan, prompt: string, dataset: Dataset, status: Status, year?: number, n?: number): Question {
   const { id, label, title, format, chart } = plan
-  const scope = dataset === 'sample' && year === 2024 ? ' from January through September 2024' : year ? ' in ' + year : ''
   const limit = n ?? plan.limit
   const metric = status !== 'completed' && format === 'currency'
     ? (id === 'average' ? 'Average order value' : 'Order value')
@@ -153,12 +206,12 @@ function compile(plan: Plan, prompt: string, dataset: Dataset, status: Status, y
     'FROM orders o',
     ...plan.joins,
     "WHERE o.status = '" + status + "'",
-    year && "  AND o.created_at >= '" + year + "-01-01' AND o.created_at < '" + (year + 1) + "-01-01'",
+    year && '  AND ' + yearRange(year),
     plan.group && 'GROUP BY ' + plan.group,
     plan.order && 'ORDER BY ' + plan.order,
     limit && 'LIMIT ' + limit,
   ].filter(Boolean).join('\n') + ';'
-  const description = 'Only ' + status + ' orders' + scope + '. ' + plan.description
+  const description = orderScope(dataset, status, year) + plan.description
   const displayTitle = status !== 'completed' ? title.replace(/revenue|sales/, 'order value') : title
   return { id, title: displayTitle, prompt, sql, description, format, chart, label, metric }
 }
@@ -188,6 +241,14 @@ export function parseQuestion(text: string, dataset: Dataset = 'sample'): Questi
   const limit = top ? Number(top[1]) : undefined
   if (limit !== undefined && (limit < 1 || limit > 50)) return null
   if (top) phrase = phrase.slice(top[0].length)
+  if (!status || status === 'completed') {
+    if (/^(?:(?:top )?category pairs|which category pairs occur together most often)$/.test(phrase)) {
+      return categoryPairs(text.trim(), dataset, year, limit)
+    }
+    if (!top && /^(?:how many orders were first vs repeat purchases|first vs repeat orders)$/.test(phrase)) {
+      return purchaseHistory(text.trim(), dataset, year)
+    }
+  }
   const candidates = dataset === 'extended' ? [...plans, ...extendedOnly] : plans
   const plan = candidates.find(p => p.title.toLowerCase() === phrase || p.pattern.test(phrase))
   if (!plan || (top && plan.chart !== 'bar')) return null

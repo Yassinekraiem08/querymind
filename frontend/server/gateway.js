@@ -1,4 +1,5 @@
 import { checkSql, schemaFor, scopeFor, wantsCustomerCount } from './schema.js'
+import repairCases from '../benchmark/repairs.json' with { type: 'json' }
 
 const MODEL = 'nvidia/nemotron-3.5-lightning-free'
 const GATEWAY = 'https://ai-gateway.vercel.sh/v1'
@@ -113,6 +114,13 @@ async function completion(fetchImpl, options, trace) {
   }
 }
 
+function appendRepair(messages, sql, repair) {
+  messages.push(
+    { role: 'assistant', content: JSON.stringify({ sql }) },
+    { role: 'user', content: 'The draft failed validation (' + repair + '). Fix it using only the supplied schema. Return only the corrected SQL in JSON.' },
+  )
+}
+
 export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
   const allow = limiter(now)
   return async function ask(request) {
@@ -121,9 +129,11 @@ export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return fail(415, 'Expected JSON.')
     if (Number(request.headers.get('content-length')) > 2048) return fail(413, 'Question is too long.')
     const body = await request.json().catch(() => null)
-    const question = typeof body?.question === 'string' ? body.question.trim() : ''
-    const extended = body?.dataset === 'extended'
-    if (!question || question.length > 240 || Object.keys(body).length !== (extended ? 2 : 1)) {
+    // The controlled repair run accepts only a fixed ID. Never accept a user-supplied draft.
+    const seed = repairCases.find(c => c.id === body?.repairCase)
+    const question = seed ? seed.question : typeof body?.question === 'string' ? body.question.trim() : ''
+    const extended = !!seed || body?.dataset === 'extended'
+    if (!question || question.length > 240 || Object.keys(body).length !== (extended && !seed ? 2 : 1)) {
       return fail(400, 'Enter one question of up to 240 characters.')
     }
     const trace = []
@@ -140,7 +150,12 @@ export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
       const token = await getToken()
       if (!token) return traced(unavailable())
       const messages = [{ role: 'system', content: systemPrompt(extended, question) }, { role: 'user', content: question }]
-      for (let attempt = 0; attempt < 2; attempt++) {
+      if (seed) {
+        const check = checkSql(seed.draft, true, question)
+        if (!check.repair) return traced(unavailable())
+        appendRepair(messages, seed.draft, check.repair)
+      }
+      for (let attempt = seed ? 1 : 0; attempt < 2; attempt++) {
         stage = 'catalog'
         if (!(await freeModelAvailable(fetchImpl, signal))) {
           console.warn('QueryMind free model not confirmed')
@@ -173,10 +188,7 @@ export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
         record.outcome = check.valid ? 'accepted' : check.repair ? 'repairable' : 'rejected'
         if (check.valid) return traced(reply(200, { sql, model: MODEL, ...(attempt ? { repaired: true } : {}) }))
         if (attempt || !check.repair) break
-        messages.push(
-          { role: 'assistant', content: JSON.stringify({ sql }) },
-          { role: 'user', content: 'The draft failed validation (' + check.repair + '). Fix it using only the supplied schema. Return only the corrected SQL in JSON.' },
-        )
+        appendRepair(messages, sql, check.repair)
       }
       return traced(fail(422, 'The model could not write a valid query. Rephrase your question or try guided mode.'))
     } catch {

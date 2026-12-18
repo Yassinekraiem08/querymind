@@ -59,17 +59,24 @@ async function reader() {
 
 async function replay() {
   const args = process.argv.slice(2)
-  assert(args.length <= 1, 'Usage: node benchmark/replay.mjs [--check-cases | report.json]')
-  const cases = readJson(new URL('cases.json', import.meta.url))
+  const study = args[0] === '--repairs'
+  if (study) args.shift()
+  assert(args.length <= 1, 'Usage: node benchmark/replay.mjs [--repairs] [--check-cases | report.json]')
+  const cases = readJson(new URL(study ? 'repairs.json' : 'cases.json', import.meta.url))
   assert(Array.isArray(cases) && cases.length > 0 && cases.length <= 50)
   for (const [i, c] of cases.entries()) {
-    assert.equal(c.id, 'Q' + String(i + 1).padStart(2, '0'))
+    assert.equal(c.id, (study ? 'R' : 'Q') + String(i + 1).padStart(2, '0'))
     assert(text(c.question) && c.question.length <= 240 && text(c.sql) && c.sql.length <= 3001, c.id)
     assert(levels.includes(c.level) && typeof c.ordered === 'boolean', c.id)
   }
   assert.equal(new Set(cases.map(c => c.question.trim().toLowerCase())).size, cases.length, 'Duplicate question')
-  const run = args[0] === '--check-cases' ? null : readJson(args[0] ?? new URL('run.json', import.meta.url))
+  const run = args[0] === '--check-cases' ? null : readJson(args[0] ?? new URL(study ? 'repair-run.json' : 'run.json', import.meta.url))
   if (run) validateRun(run, cases)
+  if (study) {
+    const { checkSql } = await import('../server/schema.js')
+    for (const c of cases) assert(checkSql(c.draft, true, c.question).repair, c.id + ' must require a repair')
+    if (run) assert(run.records.every(r => r.attempts.length <= 1), 'One correction per injected draft')
+  }
   const { matches, summarize } = run ? await import('../src/lib/benchmark.ts') : {}
   const worker = new Worker(new URL(import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: 128 } })
   const next = label => new Promise((resolve, reject) => {
@@ -107,6 +114,11 @@ async function replay() {
   }
   if (!run) return console.log(cases.length, 'reference queries verified')
   console.log(run.revision, run.model, run.startedAt)
+  if (study) {
+    const { correct, total, firstAccepted, gateway } = summarize(run.records)
+    console.log('Controlled repairs', JSON.stringify({ correct, total, accepted: firstAccepted, gateway }))
+    return
+  }
   for (const level of levels) {
     const subset = run.records.filter((_, i) => cases[i].level === level)
     if (subset.length) console.log(level, JSON.stringify(summarize(subset)))

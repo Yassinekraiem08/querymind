@@ -2,6 +2,8 @@
 
 If a customer buys four speakers on one order line, that is **one line** and **four units**. I ranked products both ways to see how often the choice changes the result.
 
+This experiment uses the [5K store](https://querymind-demo.vercel.app/?dataset=sample#experiment). For the [100K store](https://querymind-demo.vercel.app/#experiment), the top five differ in 24 of 60 months. The [monthly tests](../frontend/tests/ranking.test.mjs) check every product against SQL window functions.
+
 I used the same 2,931 completed orders from [the synthetic SQLite database](../dev.db) for both rankings. They contain 9,277 lines and 23,471 units across 60 products, from January 2022 through September 2024.
 
 ## The top five

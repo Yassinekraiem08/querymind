@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHandler } from '../server/gateway.js'
 import { checkSql, schemaFor } from '../server/schema.js'
+import repairCases from '../benchmark/repairs.json' with { type: 'json' }
+import { DatabaseSync } from 'node:sqlite'
 
 const origin = 'https://example.com'
 const model = 'nvidia/nemotron-3.5-lightning-free'
@@ -313,4 +315,43 @@ test('a customer count must not return a separate count for each matching custom
   assert.equal(checkSql('WITH fake AS (SELECT 1) SELECT COUNT(*) FROM fake', true, question).valid, false)
   const monthly = "SELECT substr(created_at,1,7), COUNT(DISTINCT user_id) FROM orders GROUP BY 1"
   assert.equal(checkSql(monthly, false, 'How many customers placed orders each month?').valid, true)
+})
+
+test('controlled repairs use one price-checked completion with the actual validator feedback and no gold SQL', async t => {
+  const db = new DatabaseSync(new URL('../public/extended.db', import.meta.url), { readOnly: true })
+  t.after(() => db.close())
+  assert.deepEqual(repairCases.map(c => c.id), ['R01', 'R02', 'R03', 'R04', 'R05'])
+  for (const c of repairCases) {
+    const check = checkSql(c.draft, true, c.question)
+    assert.ok(!check.valid && check.repair)
+    assert.equal(checkSql(c.sql, true, c.question).valid, true)
+    const rows = db.prepare(c.sql).all()
+    assert.ok(rows.length && rows.length <= 30 && rows.every(row => Object.values(row).every(Boolean)))
+    const { handle, calls } = fixture({ content: JSON.stringify({ sql: c.sql }) })
+    const response = await handle(request({ body: JSON.stringify({ repairCase: c.id }) }))
+    assert.deepEqual(await response.json(), { sql: c.sql + ';', model, repaired: true })
+    assert.deepEqual(trace(response).map(r => r.outcome), ['accepted'])
+    assert.deepEqual(calls.map(r => new URL(r.url).pathname), ['/v1/models', '/v1/chat/completions'])
+    const payload = await calls[1].json()
+    assert.equal(payload.model, model)
+    assert.deepEqual(payload.messages.map(m => m.role), ['system', 'user', 'assistant', 'user'])
+    assert.equal(payload.messages[1].content, c.question)
+    assert.deepEqual(JSON.parse(payload.messages[2].content), { sql: c.draft })
+    assert.ok(payload.messages[3].content.includes(check.repair))
+    assert.ok(payload.messages.every(m => !m.content.includes(c.sql)))
+  }
+})
+
+test('controlled repair rejects custom bodies and never attempts a second correction', async () => {
+  const repairCase = 'R01'
+  const { handle, calls } = fixture({ content: JSON.stringify({ sql: repairCases[0].draft }) })
+  for (const body of [{ repairCase: 'R06' }, { repairCase: ['R01'] }, { repairCase, question },
+    { repairCase, draft: sql }, { repairCase, dataset: 'extended' }, { repairCase, sql }]) {
+    assert.equal((await handle(request({ body: JSON.stringify(body) }))).status, 400)
+  }
+  assert.equal(calls.length, 0)
+  const response = await handle(request({ body: JSON.stringify({ repairCase }) }))
+  assert.equal(response.status, 422)
+  assert.deepEqual(trace(response).map(r => r.outcome), ['repairable'])
+  assert.equal(calls.length, 2)
 })

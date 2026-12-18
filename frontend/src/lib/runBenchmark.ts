@@ -19,7 +19,7 @@ export async function observe(test: Case, signal: AbortSignal): Promise<Observat
   try {
     const response = await fetch('/api/ask', {
       method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: test.question, dataset: 'extended' }),
+      body: JSON.stringify(test.id.startsWith('R') ? { repairCase: test.id } : { question: test.question, dataset: 'extended' }),
     })
     record.http = response.status
     const body = await response.json()

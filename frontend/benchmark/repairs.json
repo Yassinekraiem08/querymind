@@ -1,0 +1,42 @@
+[
+  {
+    "id": "R01",
+    "level": "easy",
+    "question": "What was the largest single refund issued in August 2022, in dollars?",
+    "ordered": false,
+    "sql": "SELECT MAX(refund_amount) FROM returns WHERE refunded_at BETWEEN '2022-08-01' AND '2022-08-31'",
+    "draft": "SELECT MAX(amount) FROM returns WHERE refunded_at LIKE '2022-08%';"
+  },
+  {
+    "id": "R02",
+    "level": "medium",
+    "question": "List each supplier country and the number of products in the catalog from that country, sorted alphabetically by country.",
+    "ordered": true,
+    "sql": "SELECT s.country, COUNT(*) FROM suppliers s JOIN products p ON p.supplier_id = s.id GROUP BY s.country ORDER BY s.country",
+    "draft": "SELECT s.country, COUNT(id) FROM products p JOIN suppliers s ON p.supplier_id = s.id GROUP BY s.country ORDER BY s.country;"
+  },
+  {
+    "id": "R03",
+    "level": "easy",
+    "question": "How many products in the Beauty category have a catalog price under $25?",
+    "ordered": false,
+    "sql": "SELECT COUNT(*) FROM products WHERE category = 'Beauty' AND price < 25",
+    "draft": "SELECT COUNT(*) FROM products WHERE category = 'Beauty' AND AND price < 25;"
+  },
+  {
+    "id": "R04",
+    "level": "easy",
+    "question": "How many customers signed up during calendar year 2023?",
+    "ordered": false,
+    "sql": "SELECT COUNT(*) FROM users WHERE signup_date >= '2023-01-01' AND signup_date < '2024-01-01'",
+    "draft": "SELECT COUNT(*) FROM users WHERE YEAR(signup_date) = 2023;"
+  },
+  {
+    "id": "R05",
+    "level": "medium",
+    "question": "How many customers placed exactly two completed orders in 2024? Return a single count.",
+    "ordered": false,
+    "sql": "SELECT COUNT(*) FROM (SELECT user_id FROM orders WHERE created_at LIKE '2024-%' AND status = 'completed' GROUP BY user_id HAVING COUNT(*) = 2)",
+    "draft": "SELECT COUNT(DISTINCT user_id) FROM orders WHERE status = 'completed' AND created_at LIKE '2024-%' GROUP BY user_id HAVING COUNT(*) = 2;"
+  }
+]
