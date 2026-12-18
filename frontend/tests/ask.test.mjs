@@ -151,3 +151,16 @@ test('a missing deployment identity makes no model requests', async () => {
   await rejected(result)
   assert.equal(called, false)
 })
+
+test('the deployed endpoint is off without explicit activation', async () => {
+  const old = process.env.VITE_ENABLE_ASK_AI
+  delete process.env.VITE_ENABLE_ASK_AI
+  try {
+    const { default: endpoint } = await import('../api/ask.js')
+    const response = await endpoint.fetch(request())
+    assert.equal(response.status, 503)
+    assert.match((await response.json()).error, /guided mode/)
+  } finally {
+    if (old !== undefined) process.env.VITE_ENABLE_ASK_AI = old
+  }
+})

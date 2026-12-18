@@ -9,6 +9,9 @@ import SqlEditor from '@/components/SqlEditor'
 import Schema from '@/components/Schema'
 import Experiment from '@/components/Experiment'
 
+// Only advertise AI on deployments provisioned for live inference.
+const aiEnabled = import.meta.env.VITE_ENABLE_ASK_AI === 'true'
+
 const tabs = [
   { id: 'explore', title: 'Explore', icon: Compass },
   { id: 'experiment', title: 'Experiment', icon: FlaskConical },
@@ -28,7 +31,8 @@ function Guide({ ask }: { ask: (text: string) => void }) {
     <button className="qm-guide" onClick={() => ref.current?.showModal()}><CircleHelp />Question guide</button>
     <dialog ref={ref} aria-label="Question guide">
       <header><h2>Question guide</h2><button aria-label="Close guide" onClick={() => ref.current?.close()}><X /></button></header>
-      <p>Guided questions use SQL templates in your browser and default to completed orders. Ask AI uses NVIDIA Nemotron to draft SQL from a question and the store schema. Check the SQL before relying on an answer.</p>
+      <p>Guided questions use SQL templates in your browser and default to completed orders.</p>
+      {aiEnabled && <p>Ask AI uses NVIDIA Nemotron to draft SQL from a question and the store schema. Check the SQL before relying on an answer.</p>}
       <p>Try a year from 2022 to 2024, a status (completed, pending or returned), or a top list of up to 50. The data ends in September 2024.</p>
       {['Top 3 products by units sold in 2024', 'How many pending orders in 2023?', 'Average order value', 'Total revenue in 2022'].map(text =>
         <button className="qm-suggestion" key={text} onClick={() => { ref.current?.close(); ask(text) }}>{text}<ArrowRight size={16} /></button>)}
@@ -73,7 +77,8 @@ export default function Index() {
     setMode('guided')
     const q = parseQuestion(prompt)
     setText(prompt)
-    setHint(q ? '' : 'This question needs more than a template.')
+    setHint(q ? '' : aiEnabled ? 'This question needs more than a template.' :
+      'Try a guided question like “Top 3 products in 2023” or edit the SQL below.')
     if (q) setRequest({ question: q, sql: q.sql, run: run + 1 })
   }
 
@@ -141,15 +146,15 @@ export default function Index() {
       {page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
         <div className="qm-heading">
           <div><h1>Sales explorer</h1>
-            <p>Explore 5,000 synthetic orders with guided questions, AI or your own SQL.</p></div>
+            <p>Explore 5,000 synthetic orders with {aiEnabled ? 'guided questions, AI or your own SQL' : 'guided questions or your own SQL'}.</p></div>
           <div className="qm-heading-side">
             <div className="qm-dates"><CalendarDays size={16} />Jan 2022 – Sep 2024</div>
-            <div className="qm-tabs qm-modes" role="group" aria-label="Question mode">
+            {aiEnabled && <div className="qm-tabs qm-modes" role="group" aria-label="Question mode">
               <button aria-pressed={!ai} onClick={() => { if (ai) ask(monthly.prompt) }}><ListFilter />Guided</button>
               <button aria-pressed={ai} onClick={() => {
                 if (!ai) switchToAI(text && text !== question?.prompt ? text : examplesAI[0].prompt)
               }}><Sparkles />Ask AI</button>
-            </div>
+            </div>}
           </div>
         </div>
         <form className="qm-search" onSubmit={e => { e.preventDefault(); submit() }}>
@@ -170,7 +175,7 @@ export default function Index() {
         </form>
         {ai && <p className="qm-notice">Your question goes to NVIDIA via Vercel and may be retained. Leave out private data. SQL runs in your browser.</p>}
         {hint && <p role="alert" className="qm-warning">{hint}{' '}
-          {!ai && <button onClick={() => switchToAI(text)}>Switch to Ask AI <ArrowRight /></button>}
+          {aiEnabled && !ai && <button onClick={() => switchToAI(text)}>Switch to Ask AI <ArrowRight /></button>}
           {' '}The previous result is unchanged.</p>}
         <div className="qm-options">
           {ai ? examplesAI.map(example =>

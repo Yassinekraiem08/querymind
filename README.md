@@ -12,9 +12,11 @@ Bluetooth Speaker leads both lists with 455 units on 180 lines. Monitor Stand mo
 
 The [experiment](docs/ranking-experiment.md) holds the 2,931 completed orders fixed and switches between `SUM(quantity)` and `COUNT(*)`. To reproduce the rankings and cross-check them in Python, run `python3 scripts/ranking_experiment.py` from the repository root with Python 3.10 or newer. The Python script runs both rankings in SQL. The browser computes both totals in one query and sorts the result twice. Neither uses a model.
 
-## Ask AI
+## Optional AI mode
 
-Choose **Ask AI** and try “Which three cities generated the most revenue from completed orders in 2023?” Inspect the generated SQL, then compare the chart with the table. The model writes a query. SQLite computes the answer in the browser.
+The public demo defaults to guided questions. To enable AI on a deployment, verify AI Gateway access for the Vercel project, set the non-secret flag `VITE_ENABLE_ASK_AI=true` for build and runtime, and redeploy. Leave it unset to disable both the controls and endpoint. Never put credentials in Vite environment variables.
+
+On an enabled deployment, choose **Ask AI** and try “Which three cities generated the most revenue from completed orders in 2023?” Inspect the generated SQL, then compare the chart with the table. The model writes a query. SQLite computes the answer in the browser.
 
 The [server function](frontend/api/ask.js) authenticates with [Vercel OIDC](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc). It sends the question and a fixed schema description to NVIDIA through Vercel AI Gateway. Prompts may be retained. Keep private information out of questions.
 
