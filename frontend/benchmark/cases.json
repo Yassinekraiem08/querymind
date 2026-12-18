@@ -1,0 +1,226 @@
+[
+  {
+    "id": "Q01",
+    "level": "easy",
+    "question": "How many pending orders were placed on December 29, 2025?",
+    "ordered": false,
+    "sql": "SELECT COUNT(*) FROM orders WHERE status='pending' AND created_at='2025-12-29'"
+  },
+  {
+    "id": "Q02",
+    "level": "easy",
+    "question": "List the names and prices of the four most expensive Sports products, highest price first.",
+    "ordered": true,
+    "sql": "SELECT name,price FROM products WHERE category='Sports' ORDER BY price DESC LIMIT 4"
+  },
+  {
+    "id": "Q03",
+    "level": "easy",
+    "question": "Among customers in Denver who signed up in 2022, show segment and signup count, sorted by segment A to Z.",
+    "ordered": true,
+    "sql": "SELECT segment,COUNT(*) FROM users WHERE city='Denver' AND signup_date BETWEEN '2022-01-01' AND '2022-12-31' GROUP BY segment ORDER BY segment"
+  },
+  {
+    "id": "Q04",
+    "level": "easy",
+    "question": "How much did we refund for 'Wrong item' in the second half of 2023? Use the refund date and round the total to cents.",
+    "ordered": false,
+    "sql": "SELECT ROUND(SUM(refund_amount),2) FROM returns WHERE reason='Wrong item' AND refunded_at BETWEEN '2023-07-01' AND '2023-12-31'"
+  },
+  {
+    "id": "Q05",
+    "level": "easy",
+    "question": "Which promotions started in 2025 and offered at least 15% off? Show name, discount percentage and start date, earliest first.",
+    "ordered": true,
+    "sql": "SELECT name,discount_pct,starts_at FROM promotions WHERE starts_at BETWEEN '2025-01-01' AND '2025-12-31' AND discount_pct>=15 ORDER BY starts_at"
+  },
+  {
+    "id": "Q06",
+    "level": "easy",
+    "question": "Show each supplier country and its supplier count, alphabetically by country.",
+    "ordered": true,
+    "sql": "SELECT country,COUNT(*) FROM suppliers GROUP BY country ORDER BY country"
+  },
+  {
+    "id": "Q07",
+    "level": "easy",
+    "question": "What is the average catalog price per category? Show category and average price to two decimals, most expensive average first.",
+    "ordered": true,
+    "sql": "SELECT category,ROUND(AVG(price),2) FROM products GROUP BY category ORDER BY AVG(price) DESC"
+  },
+  {
+    "id": "Q08",
+    "level": "easy",
+    "question": "How many distinct customers placed a completed order without a promotion in March 2021?",
+    "ordered": false,
+    "sql": "SELECT COUNT(DISTINCT user_id) FROM orders WHERE status='completed' AND promotion_id IS NULL AND created_at BETWEEN '2021-03-01' AND '2021-03-31'"
+  },
+  {
+    "id": "Q09",
+    "level": "easy",
+    "question": "For product 217, show the warehouse ID and units in stock at each warehouse, in ascending warehouse ID order.",
+    "ordered": true,
+    "sql": "SELECT warehouse_id,stock FROM inventory WHERE product_id=217 ORDER BY warehouse_id"
+  },
+  {
+    "id": "Q10",
+    "level": "easy",
+    "question": "Show order ID, refund date and refund amount for the five largest refunds issued in October 2024, largest first.",
+    "ordered": true,
+    "sql": "SELECT order_id,refunded_at,refund_amount FROM returns WHERE refunded_at BETWEEN '2024-10-01' AND '2024-10-31' ORDER BY refund_amount DESC LIMIT 5"
+  },
+  {
+    "id": "Q11",
+    "level": "medium",
+    "question": "For order 57242, list product name, quantity and line total using the order's unit price. Round to cents and sort by line total, highest first.",
+    "ordered": true,
+    "sql": "SELECT p.name,i.quantity,ROUND(i.quantity*i.unit_price,2) AS line_total FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=57242 ORDER BY line_total DESC"
+  },
+  {
+    "id": "Q12",
+    "level": "medium",
+    "question": "Which four warehouses handled the most completed orders in January 2025? Give warehouse name and order count, busiest first.",
+    "ordered": true,
+    "sql": "SELECT w.name,COUNT(*) AS n FROM orders o JOIN warehouses w ON w.id=o.warehouse_id WHERE o.status='completed' AND o.created_at BETWEEN '2025-01-01' AND '2025-01-31' GROUP BY w.id,w.name ORDER BY n DESC LIMIT 4"
+  },
+  {
+    "id": "Q13",
+    "level": "medium",
+    "question": "How many Clothing products are out of stock at the Northeast Depot?",
+    "ordered": false,
+    "sql": "SELECT COUNT(*) FROM inventory i JOIN products p ON i.product_id=p.id JOIN warehouses w ON i.warehouse_id=w.id WHERE p.category='Clothing' AND w.name='Northeast Depot' AND i.stock=0"
+  },
+  {
+    "id": "Q14",
+    "level": "medium",
+    "question": "Which six products sold the most units in completed orders placed in 2022? Show product name and total units, highest first.",
+    "ordered": true,
+    "sql": "SELECT p.name,SUM(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='completed' AND o.created_at BETWEEN '2022-01-01' AND '2022-12-31' GROUP BY p.id,p.name ORDER BY units DESC LIMIT 6"
+  },
+  {
+    "id": "Q15",
+    "level": "medium",
+    "question": "For completed orders using Holiday Sale 2023, show customer segment and the number of distinct customers, alphabetically by segment.",
+    "ordered": true,
+    "sql": "SELECT u.segment,COUNT(DISTINCT o.user_id) FROM orders o JOIN promotions pr ON pr.id=o.promotion_id JOIN users u ON u.id=o.user_id WHERE o.status='completed' AND pr.name='Holiday Sale 2023' GROUP BY u.segment ORDER BY u.segment"
+  },
+  {
+    "id": "Q16",
+    "level": "medium",
+    "question": "Show month (YYYY-MM) and total refunds issued for 'Late delivery' in 2022, in chronological order. Round totals to cents.",
+    "ordered": true,
+    "sql": "SELECT strftime('%Y-%m',refunded_at) AS month,ROUND(SUM(refund_amount),2) FROM returns WHERE refunded_at BETWEEN '2022-01-01' AND '2022-12-31' AND reason='Late delivery' GROUP BY month ORDER BY month"
+  },
+  {
+    "id": "Q17",
+    "level": "medium",
+    "question": "For products in the Books category from suppliers in Italy, list supplier name, book count and highest catalog price. Include only suppliers with books, sorted by name A to Z.",
+    "ordered": true,
+    "sql": "SELECT s.name,COUNT(*),MAX(p.price) FROM products p JOIN suppliers s ON s.id=p.supplier_id WHERE p.category='Books' AND s.country='Italy' GROUP BY s.id,s.name ORDER BY s.name"
+  },
+  {
+    "id": "Q18",
+    "level": "medium",
+    "question": "For each warehouse, how many returns had a refund issued in 2024 at least 14 days after the order date? Show warehouse city and count, sorted by city A to Z.",
+    "ordered": true,
+    "sql": "SELECT w.city,COUNT(*) FROM returns r JOIN orders o ON o.id=r.order_id JOIN warehouses w ON w.id=o.warehouse_id WHERE o.status='returned' AND r.refunded_at BETWEEN '2024-01-01' AND '2024-12-31' AND julianday(r.refunded_at)-julianday(o.created_at)>=14 GROUP BY w.id,w.city ORDER BY w.city"
+  },
+  {
+    "id": "Q19",
+    "level": "medium",
+    "question": "Which five completed orders placed in November 2024 had the highest totals? Show order ID and sum of quantity times order unit price in dollars, rounded to cents, largest first.",
+    "ordered": true,
+    "sql": "SELECT o.id,ROUND(SUM(i.quantity*i.unit_price),2) AS total FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='completed' AND o.created_at BETWEEN '2024-11-01' AND '2024-11-30' GROUP BY o.id ORDER BY total DESC LIMIT 5"
+  },
+  {
+    "id": "Q20",
+    "level": "medium",
+    "question": "What is the current inventory value by category at Mountain Depot, using catalog prices? Show category and value rounded to cents, highest value first.",
+    "ordered": true,
+    "sql": "SELECT p.category,ROUND(SUM(i.stock*p.price),2) AS value FROM inventory i JOIN products p ON p.id=i.product_id JOIN warehouses w ON w.id=i.warehouse_id WHERE w.name='Mountain Depot' GROUP BY p.category ORDER BY value DESC"
+  },
+  {
+    "id": "Q21",
+    "level": "medium",
+    "question": "How many completed orders placed in 2023 contained at least one Beauty product?",
+    "ordered": false,
+    "sql": "SELECT COUNT(DISTINCT o.id) FROM orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='completed' AND o.created_at BETWEEN '2023-01-01' AND '2023-12-31' AND p.category='Beauty'"
+  },
+  {
+    "id": "Q22",
+    "level": "medium",
+    "question": "For Business customers, show order status and order count for orders placed in December 2025. Sort by status alphabetically.",
+    "ordered": true,
+    "sql": "SELECT o.status,COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE u.segment='Business' AND o.created_at BETWEEN '2025-12-01' AND '2025-12-31' GROUP BY o.status ORDER BY o.status"
+  },
+  {
+    "id": "Q23",
+    "level": "medium",
+    "question": "Which customer cities had the most returned orders placed in 2024? Show the top four city names and returned order counts, highest first.",
+    "ordered": true,
+    "sql": "SELECT u.city,COUNT(*) AS n FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='returned' AND o.created_at BETWEEN '2024-01-01' AND '2024-12-31' GROUP BY u.city ORDER BY n DESC LIMIT 4"
+  },
+  {
+    "id": "Q24",
+    "level": "medium",
+    "question": "For each promotion starting in 2022, show its name and the average refund amount for returned orders using it. Include all refund dates, round to cents and sort by name A to Z.",
+    "ordered": true,
+    "sql": "SELECT pr.name,ROUND(AVG(r.refund_amount),2) FROM promotions pr JOIN orders o ON o.promotion_id=pr.id JOIN returns r ON r.order_id=o.id WHERE o.status='returned' AND pr.starts_at BETWEEN '2022-01-01' AND '2022-12-31' GROUP BY pr.id,pr.name ORDER BY pr.name"
+  },
+  {
+    "id": "Q25",
+    "level": "hard",
+    "question": "Among customers who signed up in 2024, how many have never placed a completed order? Show segment and customer count, alphabetically by segment.",
+    "ordered": true,
+    "sql": "SELECT u.segment,COUNT(*) FROM users u LEFT JOIN orders o ON o.user_id=u.id AND o.status='completed' WHERE u.signup_date BETWEEN '2024-01-01' AND '2024-12-31' AND o.id IS NULL GROUP BY u.segment ORDER BY u.segment"
+  },
+  {
+    "id": "Q26",
+    "level": "hard",
+    "question": "Show warehouse name, completed order counts for 2023 and 2024, then the change (2024 minus 2023). Sort by change, largest first. Use order dates.",
+    "ordered": true,
+    "sql": "WITH counts AS (SELECT warehouse_id,SUM(CASE WHEN created_at<'2024-01-01' THEN 1 ELSE 0 END) AS n23,SUM(CASE WHEN created_at>='2024-01-01' THEN 1 ELSE 0 END) AS n24 FROM orders WHERE status='completed' AND created_at BETWEEN '2023-01-01' AND '2024-12-31' GROUP BY warehouse_id) SELECT w.name,c.n23,c.n24,c.n24-c.n23 AS change FROM counts c JOIN warehouses w ON w.id=c.warehouse_id ORDER BY change DESC"
+  },
+  {
+    "id": "Q27",
+    "level": "hard",
+    "question": "For each calendar year from 2022 through 2024, what percentage of completed orders used a promotion? Show year (YYYY) and percentage on a 0-100 scale to two decimals, earliest year first.",
+    "ordered": true,
+    "sql": "SELECT strftime('%Y',created_at) AS year,ROUND(100.0*COUNT(promotion_id)/COUNT(*),2) FROM orders WHERE status='completed' AND created_at BETWEEN '2022-01-01' AND '2024-12-31' GROUP BY year ORDER BY year"
+  },
+  {
+    "id": "Q28",
+    "level": "hard",
+    "question": "How many completed orders placed in 2025 included at least one Books product and at least one Electronics product in the same order?",
+    "ordered": false,
+    "sql": "SELECT COUNT(*) FROM (SELECT o.id FROM orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='completed' AND o.created_at BETWEEN '2025-01-01' AND '2025-12-31' AND p.category IN ('Books','Electronics') GROUP BY o.id HAVING COUNT(DISTINCT p.category)=2)"
+  },
+  {
+    "id": "Q29",
+    "level": "hard",
+    "question": "Which products are out of stock at West Coast Depot but have at least 100 units at Midwest Depot? Show product ID, product name and Midwest stock in ascending product ID order.",
+    "ordered": true,
+    "sql": "SELECT p.id,p.name,m.stock FROM products p JOIN inventory m ON m.product_id=p.id JOIN warehouses mw ON mw.id=m.warehouse_id JOIN inventory c ON c.product_id=p.id JOIN warehouses cw ON cw.id=c.warehouse_id WHERE mw.name='Midwest Depot' AND cw.name='West Coast Depot' AND c.stock=0 AND m.stock>=100 ORDER BY p.id"
+  },
+  {
+    "id": "Q30",
+    "level": "hard",
+    "question": "For each category, which product sold the most units in completed orders placed in 2024? Show category, product name and total units for that product, sorted A to Z by category.",
+    "ordered": true,
+    "sql": "WITH sales AS (SELECT p.category,p.name,SUM(i.quantity) AS units FROM products p JOIN order_items i ON i.product_id=p.id JOIN orders o ON o.id=i.order_id WHERE o.status='completed' AND o.created_at BETWEEN '2024-01-01' AND '2024-12-31' GROUP BY p.id,p.category,p.name), ranked AS (SELECT *,RANK() OVER(PARTITION BY category ORDER BY units DESC) AS place FROM sales) SELECT category,name,units FROM ranked WHERE place=1 ORDER BY category"
+  },
+  {
+    "id": "Q31",
+    "level": "hard",
+    "question": "For each return reason, count refunds issued in 2024 above that reason's own average refund amount for 2024. Show reason and count alphabetically by reason.",
+    "ordered": true,
+    "sql": "WITH refunds AS (SELECT reason,refund_amount,AVG(refund_amount) OVER(PARTITION BY reason) AS avg_amount FROM returns WHERE refunded_at BETWEEN '2024-01-01' AND '2024-12-31') SELECT reason,COUNT(*) FROM refunds WHERE refund_amount>avg_amount GROUP BY reason ORDER BY reason"
+  },
+  {
+    "id": "Q32",
+    "level": "hard",
+    "question": "For completed orders placed in June 2025, show each warehouse name and its average number of distinct products per order, rounded to two decimals. Sort by warehouse name A to Z.",
+    "ordered": true,
+    "sql": "WITH sizes AS (SELECT o.warehouse_id,o.id,COUNT(DISTINCT i.product_id) AS products FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='completed' AND o.created_at BETWEEN '2025-06-01' AND '2025-06-30' GROUP BY o.id,o.warehouse_id) SELECT w.name,ROUND(AVG(s.products),2) FROM sizes s JOIN warehouses w ON w.id=s.warehouse_id GROUP BY w.id,w.name ORDER BY w.name"
+  }
+]

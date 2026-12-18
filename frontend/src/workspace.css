@@ -292,3 +292,21 @@
   .qm .qm-logo img { width: 25px; }
   .qm .qm-picker a { font-size: 10px; padding: 5px; }
 }
+
+/* Keep the dataset picker and all workspace views visible on small screens. */
+.qm-nav .qm-width { gap: clamp(18px, 3.1vw, 50px); }
+.qm nav { gap: clamp(12px, 1.65vw, 24px); }
+@media (max-width: 1140px) {
+  .qm nav svg { display: none; }
+  .qm .qm-links { gap: 10px; }
+  .qm .qm-links b { display: none; }
+  .qm-nav .qm-width { gap: 18px; }
+}
+@media (max-width: 925px) {
+  .qm-nav .qm-width { flex-wrap: wrap; height: auto; padding-top: 14px; gap: 0; }
+  .qm nav { order: 3; height: 46px; width: 100%; margin-top: 7px; justify-content: space-between; gap: 0; }
+}
+@media (max-width: 460px) {
+  .qm nav { font-size: clamp(10px, 2.9vw, 13px); letter-spacing: -.025em; }
+  .qm nav a { padding-inline: 0; }
+}

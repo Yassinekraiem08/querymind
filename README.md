@@ -1,6 +1,6 @@
 # QueryMind
 
-[Explore 100,000 orders](https://querymind-demo.vercel.app/?dataset=extended) · [Open the smaller demo](https://querymind-demo.vercel.app/) · [Compare product rankings](https://querymind-demo.vercel.app/?dataset=extended#experiment)
+[Explore 100,000 orders](https://querymind-demo.vercel.app/) · [Open the smaller demo](https://querymind-demo.vercel.app/?dataset=sample) · [Compare product rankings](https://querymind-demo.vercel.app/?dataset=extended#experiment)
 
 Ask a question about sales, inspect the SQL and check the answer against the rows. Both stores use synthetic data and run SQLite in your browser. Visitors need no account or API key.
 
@@ -9,7 +9,7 @@ Ask a question about sales, inspect the SQL and check the answer against the row
 | [5K](dev.db) | 5,000 | 1,000 | 60 | 15,839 | 4 | Jan 2022–Sep 2024 |
 | [100K](frontend/scripts/build-store.mjs) | 100,000 | 20,000 | 1,000 | 354,216 | 9 | Jan 2021–Dec 2025 |
 
-Only the selected store downloads. The 100K version adds suppliers, warehouses, inventory, promotions and returns in a 6.8 MB compressed download. Try **Ask AI** and ask “Which three return reasons had the largest total refund amounts in 2025?” Check that the SQL uses the refund date, since an order can be returned the next year.
+The demo opens with 100,000 orders. Only the selected store downloads. The 100K version adds suppliers, warehouses, inventory, promotions and returns in a 6.8 MB compressed download. Try **Ask AI** and ask “Which three return reasons had the largest total refund amounts in 2025?” Check that the SQL uses the refund date, since an order can be returned the next year.
 
 ## What counts as a sale?
 

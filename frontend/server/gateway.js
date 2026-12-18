@@ -95,6 +95,24 @@ function readSql(content) {
   return sql + ';'
 }
 
+// Time the gateway round trip through body decoding. Catalog checks, prompt
+// construction and SQLite validation are outside this interval.
+async function completion(fetchImpl, options, trace) {
+  const record = { ms: 0, outcome: 'upstream' }
+  trace.push(record)
+  const start = performance.now()
+  try {
+    const response = await fetchImpl(GATEWAY + '/chat/completions', options)
+    const data = response.ok ? await response.json() : await response.json().catch(() => null)
+    return { response, data, record }
+  } catch (error) {
+    if (options.signal.aborted || error?.name === 'TimeoutError') record.outcome = 'timeout'
+    throw error
+  } finally {
+    record.ms = Math.round(performance.now() - start)
+  }
+}
+
 export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
   const allow = limiter(now)
   return async function ask(request) {
@@ -108,23 +126,28 @@ export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
     if (!question || question.length > 240 || Object.keys(body).length !== (extended ? 2 : 1)) {
       return fail(400, 'Enter one question of up to 240 characters.')
     }
+    const trace = []
+    const traced = response => {
+      response.headers.set('X-QueryMind-Trace', JSON.stringify(trace))
+      return response
+    }
     const ip = request.headers.get('x-vercel-forwarded-for') ?? request.headers.get('x-forwarded-for') ?? 'unknown'
-    if (!allow(ip.split(',')[0].trim())) return busy()
+    if (!allow(ip.split(',')[0].trim())) return traced(busy())
 
     const signal = AbortSignal.timeout(16_000)
     let stage = 'identity'
     try {
       const token = await getToken()
-      if (!token) return unavailable()
+      if (!token) return traced(unavailable())
       const messages = [{ role: 'system', content: systemPrompt(extended, question) }, { role: 'user', content: question }]
       for (let attempt = 0; attempt < 2; attempt++) {
         stage = 'catalog'
         if (!(await freeModelAvailable(fetchImpl, signal))) {
           console.warn('QueryMind free model not confirmed')
-          return unavailable()
+          return traced(unavailable())
         }
         stage = 'generation'
-        const response = await fetchImpl(GATEWAY + '/chat/completions', {
+        const { response, data, record } = await completion(fetchImpl, {
           method: 'POST', signal, redirect: 'error',
           headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -132,29 +155,33 @@ export function createHandler({ getToken, fetchImpl = fetch, now = Date.now }) {
             messages,
             response_format: format,
           }),
-        })
+        }, trace)
         if (!response.ok) {
           // Only record the status and a bounded category. Provider messages may include the input.
-          const code = (await response.json().catch(() => null))?.error?.type
+          const code = data?.error?.type
           const known = ['customer_verification_required', 'insufficient_funds', 'quota_for_entity_exceeded', 'invalid_request_error']
           console.warn('QueryMind gateway', response.status, known.includes(code) ? code : 'unavailable')
-          return response.status === 429 ? busy() : unavailable()
+          return traced(response.status === 429 ? busy() : unavailable())
         }
-        const choice = (await response.json()).choices?.[0]
+        const choice = data.choices?.[0]
         const sql = readSql(choice?.message?.content)
-        if (!sql || choice.finish_reason === 'length') return fail(422, 'No usable SQL for that question. Try a more specific request about orders, customers or products.')
+        if (!sql || choice.finish_reason === 'length') {
+          record.outcome = 'unusable'
+          return traced(fail(422, 'No usable SQL for that question. Try a more specific request about orders, customers or products.'))
+        }
         const check = checkSql(sql, extended, question)
-        if (check.valid) return reply(200, { sql, model: MODEL, ...(attempt ? { repaired: true } : {}) })
+        record.outcome = check.valid ? 'accepted' : check.repair ? 'repairable' : 'rejected'
+        if (check.valid) return traced(reply(200, { sql, model: MODEL, ...(attempt ? { repaired: true } : {}) }))
         if (attempt || !check.repair) break
         messages.push(
           { role: 'assistant', content: JSON.stringify({ sql }) },
           { role: 'user', content: 'The draft failed validation (' + check.repair + '). Fix it using only the supplied schema. Return only the corrected SQL in JSON.' },
         )
       }
-      return fail(422, 'The model could not write a valid query. Rephrase your question or try guided mode.')
+      return traced(fail(422, 'The model could not write a valid query. Rephrase your question or try guided mode.'))
     } catch {
       console.warn('QueryMind request failed during ' + stage)
-      return signal.aborted ? fail(504, 'AI took too long. Try a shorter question.') : unavailable()
+      return traced(signal.aborted ? fail(504, 'AI took too long. Try a shorter question.') : unavailable())
     }
   }
 }

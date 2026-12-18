@@ -10,6 +10,16 @@ const question = 'How many customers placed at least three completed orders in 2
 const sql = 'SELECT COUNT(*) AS total FROM orders;'
 const catalog = [{ id: model, pricing: { input: '0', output: '0' } }]
 
+function trace(response) {
+  const records = JSON.parse(response.headers.get('X-QueryMind-Trace'))
+  assert.ok(Array.isArray(records))
+  for (const record of records) {
+    assert.deepEqual(Object.keys(record).sort(), ['ms', 'outcome'])
+    assert.ok(Number.isInteger(record.ms) && record.ms >= 0)
+  }
+  return records
+}
+
 function request({ method = 'POST', ip = '192.0.2.1', headers, body = JSON.stringify({ question }) } = {}) {
   return new Request(origin + '/api/ask', {
     method,
@@ -52,6 +62,7 @@ test('a valid question checks pricing, calls only the fixed model and returns SQ
   const { handle, calls } = fixture()
   const response = await handle(request())
   assert.equal(response.status, 200)
+  assert.deepEqual(trace(response).map(r => r.outcome), ['accepted'])
   assert.deepEqual(await response.json(), { sql, model })
   assert.deepEqual(calls.map(r => [r.method, new URL(r.url).pathname]), [
     ['GET', '/v1/models'], ['POST', '/v1/chat/completions'],
@@ -86,7 +97,9 @@ test('a missing model or unknown or nonzero price stops before inference', async
     [{ id: model, pricing: { input: '0', output: '0.000001' } }],
   ]) {
     const { handle, calls } = fixture({ models })
-    await rejected(await handle(request()))
+    const response = await handle(request())
+    assert.deepEqual(trace(response), [])
+    await rejected(response)
     assert.deepEqual(calls.map(r => new URL(r.url).pathname), ['/v1/models'])
   }
 })
@@ -94,7 +107,9 @@ test('a missing model or unknown or nonzero price stops before inference', async
 test('upstream errors and malformed model responses do not expose internal data', async () => {
   for (const options of [{ status: 502 }, { content: 'internal failure ' + token }, { content: '{}' }]) {
     const { handle, calls } = fixture(options)
-    await rejected(await handle(request()))
+    const response = await handle(request())
+    assert.deepEqual(trace(response).map(r => r.outcome), [options.status ? 'upstream' : 'unusable'])
+    await rejected(response)
     assert.equal(calls.length, 2)
   }
 })
@@ -118,6 +133,7 @@ test('each IP gets five requests per minute and a blocked request makes no upstr
   const before = calls.length
   const blocked = await handle(request())
   assert.equal(blocked.status, 429)
+  assert.deepEqual(trace(blocked), [])
   await rejected(blocked)
   assert.equal(calls.length, before)
   assert.equal((await handle(request({ ip: '192.0.2.2' }))).status, 200)
@@ -137,6 +153,7 @@ test('a timeout returns a safe error and does not retry', async t => {
   })
   const result = await handle(request())
   assert.equal(result.status, 504)
+  assert.deepEqual(trace(result), [])
   await rejected(result)
   assert.equal(calls, 1)
 })
@@ -178,7 +195,9 @@ test('the approved store controls the schema, including refunds, and arbitrary d
   assert.doesNotMatch((await calls[3].json()).messages[0].content, /CREATE TABLE returns/)
 })
 
-test('a nonexistent column gets one repair using the same model, schema and price check', async () => {
+test('a nonexistent column gets one repair using the same model, schema and price check', async t => {
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
   const drafts = ['SELECT o.quantity FROM orders o', 'SELECT SUM(i.quantity) FROM order_items i']
   const prompts = []
   let checks = 0
@@ -186,21 +205,61 @@ test('a nonexistent column gets one repair using the same model, schema and pric
     getToken: async () => token,
     fetchImpl: async (url, options) => {
       if (url.endsWith('/models')) {
+        elapsed += 1000
         checks++
         return Response.json({ data: catalog })
       }
       const body = JSON.parse(options.body)
       assert.equal(body.model, model)
       prompts.push(body.messages)
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ sql: drafts.shift() }) } }] })
+      elapsed += 100 * checks
+      return { ok: true, json: async () => {
+        elapsed += 10.25
+        return { choices: [{ message: { content: JSON.stringify({ sql: drafts.shift() }) } }] }
+      } }
     },
   })
   const result = await handle(request())
+  assert.deepEqual(trace(result), [{ ms: 110, outcome: 'repairable' }, { ms: 210, outcome: 'accepted' }])
   assert.deepEqual(await result.json(), { sql: 'SELECT SUM(i.quantity) FROM order_items i;', model, repaired: true })
   assert.equal(prompts.length, 2)
   assert.equal(checks, 2)
   assert.deepEqual(prompts[0], prompts[1].slice(0, 2))
   assert.match(prompts[1].at(-1).content, /no such column: o.quantity/)
+})
+
+test('failed model requests keep elapsed time and never disclose provider content', async t => {
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  const controller = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', () => controller.signal)
+  for (const timeout of [false, true]) {
+    const handle = createHandler({
+      getToken: async () => token,
+      fetchImpl: async url => {
+        if (url.endsWith('/models')) return Response.json({ data: catalog })
+        elapsed += 247.7
+        if (timeout) controller.abort()
+        throw new Error('internal failure ' + token)
+      },
+    })
+    const response = await handle(request())
+    assert.equal(response.status, timeout ? 504 : 503)
+    assert.deepEqual(trace(response), [{ ms: 248, outcome: timeout ? 'timeout' : 'upstream' }])
+    await rejected(response)
+  }
+})
+
+test('the trace distinguishes two failed drafts from a hard rejection', async () => {
+  for (const [sql, outcomes] of [
+    ['SELECT missing FROM orders', ['repairable', 'repairable']],
+    ['SELECT 1', ['rejected']],
+  ]) {
+    const { handle } = fixture({ content: JSON.stringify({ sql }) })
+    const response = await handle(request())
+    assert.equal(response.status, 422)
+    assert.deepEqual(trace(response).map(r => r.outcome), outcomes)
+  }
 })
 
 test('a second bad draft stops, while unsafe SQL gets no additional attempt', async () => {

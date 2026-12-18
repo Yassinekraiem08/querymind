@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { ArrowRight, ArrowUpRight, Boxes, CalendarDays, ChartNoAxesCombined, CircleHelp, Database,
-  Factory, Warehouse, Undo2, FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass, Sparkles, ListFilter, LoaderCircle } from 'lucide-react'
+  Factory, Warehouse, Undo2, FileText, FlaskConical, Github, LayoutGrid, MapPin, Play, Search, Users, X, Compass, Sparkles, ListFilter, LoaderCircle, ClipboardCheck } from 'lucide-react'
 import { dataset, extended } from '@/lib/dataset'
 import { parseQuestion, questions, extendedQuestions, type Question } from '@/lib/questions'
 import { examplesAI, generateSql } from '@/lib/ask'
@@ -13,10 +13,12 @@ import Experiment from '@/components/Experiment'
 // Only advertise AI on deployments provisioned for live inference.
 const aiEnabled = import.meta.env.VITE_ENABLE_ASK_AI === 'true'
 
+const Benchmark = lazy(() => import('@/components/Benchmark'))
 const tabs = [
   { id: 'explore', title: 'Explore', icon: Compass },
   { id: 'experiment', title: 'Experiment', icon: FlaskConical },
   { id: 'schema', title: 'Schema', icon: Database },
+  ...(extended ? [{ id: 'benchmark', title: 'Benchmark', icon: ClipboardCheck }] : []),
 ]
 const [units, monthly, categories, customers, cities, lines] = questions
 const expandedIcons = [ChartNoAxesCombined, Boxes, Factory, Undo2, Warehouse, Users]
@@ -28,8 +30,8 @@ const examples = extended ? extendedQuestions.map((q, i) => ({ q, icon: expanded
 function DatasetPicker({ page }: { page: string }) {
   const hash = page === 'explore' ? '' : '#' + page
   return <div className="qm-picker" role="group" aria-label="Store size">
-    <a href={'/' + hash} aria-current={!extended ? 'true' : undefined} title="5,000 orders · 4 tables">5K orders</a>
-    <a href={'/?dataset=extended' + hash} aria-current={extended ? 'true' : undefined} title="100,000 orders · 9 tables · 6.8 MB">100K orders</a>
+    <a href={'/' + hash} aria-current={extended ? 'true' : undefined} title="100,000 orders · 9 tables · 6.8 MB">100K orders</a>
+    <a href={'/?dataset=sample' + (page === 'benchmark' ? '' : hash)} aria-current={!extended ? 'true' : undefined} title="5,000 orders · 4 tables">5K orders</a>
   </div>
 }
 
@@ -63,7 +65,7 @@ export default function Index() {
     question: monthly, sql: monthly.sql, run: 0,
   })
   const { question, sql, run } = request
-  const { data, error, isFetching, refetch } = useSql(sql, run)
+  const { data, error, isFetching, refetch } = useSql(sql, run, 200, page === 'explore')
   useEffect(() => {
     const navigate = () => {
       cancelAI()
@@ -153,7 +155,8 @@ export default function Index() {
       </div>
     </header>
     <main className="qm-width">
-      {page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
+      {page === 'benchmark' ? <Suspense fallback={<p role="status">Loading benchmark…</p>}><Benchmark /></Suspense> :
+       page === 'experiment' ? <Experiment /> : page === 'schema' ? <Schema preview={custom} /> : <>
         <div className="qm-heading">
           <div><h1>Sales explorer</h1>
             <p>{extended ? '100,000 synthetic orders · 20,000 customers · 1,000 products · 9 tables' : 'Explore 5,000 synthetic orders or switch to the five-year store.'}</p></div>

@@ -26,7 +26,7 @@ function deadline() {
   return window.setTimeout(() => reset('Query stopped after 5 seconds. Try a smaller query.'), 5000)
 }
 
-function execute(sql: string, limit: 200 | 1000): Promise<Result> {
+export function execute(sql: string, limit: 200 | 1000 = 200): Promise<Result> {
   return new Promise((resolve, reject) => {
     if (!worker) {
       worker = new Worker(new URL('./sqlite.worker.ts', import.meta.url), { type: 'module' })
@@ -56,10 +56,11 @@ function execute(sql: string, limit: 200 | 1000): Promise<Result> {
   })
 }
 
-export function useSql(sql: string, run = 0, limit: 200 | 1000 = 200) {
+export function useSql(sql: string, run = 0, limit: 200 | 1000 = 200, enabled = true) {
   return useQuery({
     queryKey: ['sqlite', extended, sql, run, limit],
     queryFn: () => execute(sql, limit),
+    enabled,
     networkMode: 'always',
     retry: false,
     refetchOnWindowFocus: false,
